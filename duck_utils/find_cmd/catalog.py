@@ -17,7 +17,7 @@ from duck_utils.find_cmd.keywords import CATEGORY_KEYWORDS, COMMAND_KEYWORDS
 from duck_utils.duck_meta import InstallMeta
 from duck_utils.os_util import get_command_data_dir
 
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 INDEX_FILENAME = "catalog.json"
 SELF_NAME = "duck-find-cmd"
 COMMAND_EXT_SET = {".py", ".sh", ".bat", ".cmd"}
@@ -27,6 +27,7 @@ _META_RE = re.compile(
     r"^@?(author|email|date|since|filename|lasteditors|lastedittime|filepath)\b", re.I)
 _DESC_RE = re.compile(r"^@description\s*:\s*(.+)$", re.I)
 _KEYWORD_RE = re.compile(r"^\s*@keyword\s+(.+)$", re.I)
+_SYNONYM_RE = re.compile(r"^\s*@synonym\s+(.+)$", re.I)
 
 
 class CommandRecord(NamedTuple):
@@ -196,9 +197,10 @@ def build_keywords(name: str, doc: str, category: str) -> Tuple[List[str], List[
     """返回 (命令专属别名, 分类别名); 后者在打分时权重更低。"""
     explicit: List[str] = list(COMMAND_KEYWORDS.get(name, []))
     for line in doc.splitlines():
-        match = _KEYWORD_RE.match(line)
-        if match:
-            explicit.extend(re.findall(r"[^\s,，;；]+", match.group(1)))
+        for pattern in (_KEYWORD_RE, _SYNONYM_RE):
+            match = pattern.match(line)
+            if match:
+                explicit.extend(re.findall(r"[^\s,，;；]+", match.group(1)))
     category_kws = _unique_keywords(list(CATEGORY_KEYWORDS.get(category, [])))
     return _unique_keywords(explicit), category_kws
 

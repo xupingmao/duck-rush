@@ -5,6 +5,7 @@
   duck-find-cmd clean my disk       查找与磁盘清理相关的命令
   duck-find-cmd json 转 csv          中文查询
   duck-find-cmd qing li ci pan       拼音查询
+  duck-find-cmd delete duplicates    同义词查询 (delete ≈ remove, duplicate ≈ 重复)
   duck-find-cmd --refresh            重建命令索引
   duck-find-cmd -h                   显示本帮助
 
@@ -16,8 +17,10 @@
   --refresh          强制重新扫描并重建索引
 
 说明:
-  纯离线匹配, 不调用 LLM、不联网。索引保存在
-  ~/.duck-rush/data/duck-find-cmd/catalog.json, 新增命令后可用 --refresh 更新。
+  纯离线匹配, 不调用 LLM、不联网。支持中文、拼音与中英文同义词
+  (如 磁盘≈硬盘、delete≈remove), 脚本也可用 @synonym 声明自己的同义词。
+  索引保存在 ~/.duck-rush/data/duck-find-cmd/catalog.json, 新增命令后可用
+  --refresh 更新 (同义词表在查询时展开, 改同义词无需重建索引)。
   找到结果退出码为 0, 无结果或参数错误为 1。
 """
 import argparse

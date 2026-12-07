@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from duck_utils.find_cmd.catalog import CommandRecord, build_keywords, clean_desc
 from duck_utils.find_cmd.engine import _pinyin, search, tokenize_query
+from duck_utils.find_cmd.synonyms import build_synonym_map, get_synonyms
 
 
 def make_record(name: str, keywords: Optional[List[str]] = None,
@@ -34,6 +35,12 @@ COMMANDS = [
                 ["disk", "smart", "磁盘", "健康"],
                 ["system"],
                 "磁盘健康检查"),
+    make_record("duck-rm-dup",
+                ["duplicate", "dup", "重复", "去重"],
+                ["file", "磁盘"]),
+    make_record("duck-rm",
+                ["delete", "remove", "删除"],
+                ["file", "磁盘"]),
     make_record("duck-json-to-csv",
                 ["json", "csv", "转换"],
                 ["文档"],
@@ -99,6 +106,51 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([], search("   ", COMMANDS))
 
 
+class SynonymTest(unittest.TestCase):
+
+    def test_synonym_map_is_bidirectional(self) -> None:
+        self.assertIn("remove", get_synonyms("delete"))
+        self.assertIn("delete", get_synonyms("remove"))
+        self.assertIn("delete", get_synonyms("删除"))
+        self.assertIn("硬盘", get_synonyms("disk"))
+        self.assertEqual(set(), get_synonyms("qqqzzz"))
+
+    def test_synonym_map_supports_custom_groups(self) -> None:
+        mapping = build_synonym_map([["alpha", "beta"]])
+        self.assertEqual({"beta"}, mapping["alpha"])
+        self.assertEqual({"alpha"}, mapping["beta"])
+
+    def test_english_plural_normalization(self) -> None:
+        self.assertIn("duplicate", get_synonyms("duplicates"))
+        self.assertEqual(set(), get_synonyms("status"))
+
+    def test_english_synonym_query(self) -> None:
+        results = search("delete duplicates", COMMANDS)
+        self.assertTrue(results)
+        self.assertEqual("duck-rm-dup", results[0].name)
+        self.assertTrue(any("同义词" in item.reason for item in results))
+
+    def test_chinese_synonym_query(self) -> None:
+        results = search("移除 副本", COMMANDS)
+        self.assertTrue(results)
+        self.assertEqual("duck-rm-dup", results[0].name)
+
+    def test_drive_is_synonym_of_disk(self) -> None:
+        results = search("hard drive usage", COMMANDS)
+        self.assertTrue(results)
+        self.assertEqual("duck-du", results[0].name)
+
+    def test_synonym_score_is_below_direct_match(self) -> None:
+        record = [make_record("duck-rm", ["删除"])]
+        direct = search("删除", record, threshold=1)
+        indirect = search("移除", record, threshold=1)
+        self.assertTrue(direct and indirect)
+        self.assertGreater(direct[0].score, indirect[0].score)
+
+    def test_synonym_does_not_match_unrelated_word(self) -> None:
+        self.assertEqual([], search("banana", COMMANDS))
+
+
 class CatalogHelperTest(unittest.TestCase):
 
     def test_clean_desc_skips_usage_and_metadata(self) -> None:
@@ -114,6 +166,14 @@ class CatalogHelperTest(unittest.TestCase):
         self.assertIn("磁盘", category)
         self.assertIn("文件", category)
         self.assertNotIn("文件", explicit)
+
+    def test_build_keywords_reads_synonym_declaration(self) -> None:
+        doc = "说明\n@synonym hard drive 存储空间\n"
+        explicit, category = build_keywords("duck-du", doc, "fs")
+        self.assertIn("hard", explicit)
+        self.assertIn("drive", explicit)
+        self.assertIn("存储空间", explicit)
+        self.assertNotIn("hard", category)
 
 
 if __name__ == "__main__":

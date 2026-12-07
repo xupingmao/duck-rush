@@ -9,9 +9,12 @@ import re
 from typing import List, NamedTuple, Sequence, Set, Tuple
 
 from duck_utils.find_cmd.catalog import CommandRecord
+from duck_utils.find_cmd.synonyms import get_synonyms
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
 _HAN_RE = re.compile(r"^[\u4e00-\u9fff]+$")
+# 同义词命中是间接证据, 分数低于名称 (20)/别名 (25) 的直接命中
+_SYNONYM_SCORE = 12.0
 _STOPWORDS = {
     "my", "me", "the", "a", "an", "please", "pls", "i", "want", "to",
     "of", "for", "帮我", "我的", "我想", "一下", "查找", "搜索", "查看",
@@ -116,6 +119,14 @@ def _keyword_sets(keywords: List[str],
     return literal, pinyin, cat_literal, cat_pinyin
 
 
+def _synonym_hit(token: str, parts: List[str], literal: Set[str]) -> str:
+    """token 的同义词命中命令名分词或专属别名时, 返回首个命中的同义词。"""
+    for synonym in get_synonyms(token):
+        if synonym in parts or synonym in literal:
+            return synonym
+    return ""
+
+
 def score_command(tokens: List[str], query_compact: str,
                   record: CommandRecord, pinyin_tokens: Set[str]) -> Tuple[float, List[str]]:
     """给单条命令打分, 返回 (分数, 命中原因列表)。
@@ -145,6 +156,7 @@ def score_command(tokens: List[str], query_compact: str,
 
     for token in tokens:
         reason = ""
+        syn_hit = ""
         if token in parts or token == compact:
             score += 20.0
             reason = "名称:" + token
@@ -166,8 +178,16 @@ def score_command(tokens: List[str], query_compact: str,
         elif len(token) > 1 and token in desc:
             score += 8.0
             reason = "简介:" + token
+        else:
+            # 同义词只查名称与命令专属别名; 分类别名太宽泛, 不放进来
+            syn_hit = _synonym_hit(token, parts, literal)
+            if syn_hit:
+                score += _SYNONYM_SCORE
+                reason = "同义词:%s→%s" % (token, syn_hit)
         if reason:
-            hits += 1
+            # 同义词是间接命中, 不计入"全部关键词命中"奖励
+            if not syn_hit:
+                hits += 1
             reasons.append(reason)
 
     if hits == len(tokens):
