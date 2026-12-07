@@ -43,15 +43,15 @@ node scripts/run-audit.js --url http://localhost:5173/ --viewport desktop,mobile
 | `flex-no-gap` | flex/grid 容器 `gap: 0`，子元素紧挨（最常见：按钮组、图标列表） | 紧挨 3 处以上为 critical |
 | `text-block-too-close` | 标题/段落之间 < 6px | 0px 为 critical |
 | `sibling-too-close` | 相邻块级元素之间 < 4px | warning |
-| `content-flush` | 有背景/边框的容器 padding < 4px，文字贴到边框 | warning |
+| `content-flush` | 有背景/边的容器，文字距边框 < 4px（量墨迹，不量 padding 声明值） | warning |
 | `sibling-overlap` | 兄弟元素矩形重叠，可能压字 | critical |
 | `floater-covers-sibling` | 绝对定位元素遮住同容器兄弟 | warning |
-| `tap-targets-too-close` | 相邻可点击元素 < 8px，易误触 | warning |
+| `tap-targets-too-close` | 小的可点击元素之间 < 8px（双方都 ≥24px 时不限），易误触 | warning |
 | `tap-target-small` | 可点击元素 < 24px（WCAG 2.5.8） | info |
 | `line-height-tight` | 多行文本行高 < 1.25× 字号 | warning |
 | `edge-flush` | 文字左右都贴视口边缘 | info |
 
-判定全部基于渲染后的 `getBoundingClientRect`，所以 margin 塌陷、flex gap、负 margin 这些只有渲染后才成立的效果都能算对。误报豁免（表格内部、内联文本流、内联元素、`overflow:hidden` 装饰、iframe/canvas 骨架布局、各自有背景的区块）已在引擎内处理，详见 `reference/rules.md`。
+判定全部基于渲染后的几何测量，所以 margin 塌陷、flex gap、负 margin 这些只有渲染后才成立的效果都能算对。距离按两种口径量：两侧都有背景/边框时量**盒子空隙**，否则量**墨迹距离**（文字行盒到文字行盒，`padding` 与 `line-height` 的 leading 都算作间距）。误报豁免（表格内部、内联文本流、内联元素、`overflow:hidden` 装饰、iframe/canvas 骨架布局、各自有背景的区块、满宽堆叠的分区条、单条边框的分割行、行高 ≥1.6 的单行文本）已在引擎内处理，详见 `reference/rules.md`。
 
 ## 报告出来后要做什么
 

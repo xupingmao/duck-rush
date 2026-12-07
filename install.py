@@ -146,7 +146,7 @@ def ensure_venv() -> str:
 
 
 class InstallConfig:
-    code_ext_set = set([".py", ".sh"])
+    code_ext_set = set([".py", ".sh", ".bat", ".cmd"])
     
     # 跳过的文件
     skip_file_set = set(["__init__.py"])
@@ -259,6 +259,7 @@ def collect_commands(extra_roots: Optional[List[str]] = None, extra_files: Optio
                     continue
 
                 name, ext = os.path.splitext(fname)
+                ext = ext.lower()
                 if ext not in InstallConfig.code_ext_set:
                     continue
 
@@ -283,6 +284,7 @@ def collect_commands(extra_roots: Optional[List[str]] = None, extra_files: Optio
         if not os.path.isfile(fpath):
             continue
         name, ext = os.path.splitext(os.path.basename(fpath))
+        ext = ext.lower()
         if ext not in InstallConfig.code_ext_set:
             continue
         command = {
@@ -339,12 +341,19 @@ def generate_command_desc(python: str, extra_roots: Optional[List[str]] = None) 
             name = cmd["name"]
             ext = cmd["extension"]
             fpath = cmd["path"]
-            if ext not in (".py", ".sh"):
+            if ext not in (".py", ".sh", ".bat", ".cmd"):
+                continue
+            if ext in (".bat", ".cmd") and os.name != "nt":
                 continue
             log_info("[%03d/%03d] 生成命令简介: %s", index + 1, total, name)
             desc = ""
             try:
-                cmdline = [python, fpath, "-h"] if ext == ".py" else ["bash", fpath, "-h"]
+                if ext == ".py":
+                    cmdline = [python, fpath, "-h"]
+                elif ext in (".bat", ".cmd"):
+                    cmdline = ["cmd", "/c", fpath, "-h"]
+                else:
+                    cmdline = ["bash", fpath, "-h"]
                 proc = _sp.run(
                     cmdline,
                     stdout=_sp.PIPE,
@@ -382,11 +391,31 @@ def is_script_file(fpath):
     name, ext = os.path.splitext(fpath)
     return ext.lower() in InstallConfig.code_ext_set
 
+
+# Windows 启动器模板。末尾的 echo( 输出一个换行, 避免命令输出未以换行结束时
+# 与 shell 的 prompt 混在同一行。.bat/.cmd 用 call 调用, 以便执行完返回本脚本。
+BAT_SCRIPT_TEMPLATE = "\r\n@echo off\r\nset DUCK_RUSH_DIR={duck_rush_dir}\r\n\"{python}\" \"{fpath}\" %*\r\necho(\r\n"
+SH_SCRIPT_TEMPLATE = "\r\n@echo off\r\nbash \"{fpath}\" %*\r\necho(\r\n"
+CMD_SCRIPT_TEMPLATE = "\r\n@echo off\r\ncall \"{fpath}\" %*\r\necho(\r\n"
+
+
+def build_windows_start_code(fpath: str, ext: str, python: str) -> str:
+    """构建 Windows 下 .bat 启动器的内容; 不支持的扩展名返回空串。"""
+    ext = ext.lower()
+    # 沿用历史约定: 路径中的反斜杠翻倍后写入 .bat (cmd 可正常解析)
+    escaped = fpath.replace("\\", "\\\\")
+    if ext == ".py":
+        return BAT_SCRIPT_TEMPLATE.format(
+            python=python, fpath=escaped, duck_rush_dir=DIR_PATH)
+    if ext == ".sh":
+        return SH_SCRIPT_TEMPLATE.format(fpath=escaped)
+    if ext in (".bat", ".cmd"):
+        return CMD_SCRIPT_TEMPLATE.format(fpath=escaped)
+    return ""
+
+
 class WindowsInstaller:
 
-    # 末尾的 echo( 输出一个换行, 避免命令输出未以换行结束时与 shell 的 prompt 混在同一行
-    BAT_SCRIPT_TEMPLATE = "\r\n@echo off\r\nset DUCK_RUSH_DIR={duck_rush_dir}\r\n\"{python}\" \"{fpath}\" %*\r\necho(\r\n"
-    
     NON_CODE_EXT_SET = InstallConfig.not_code_file_set
 
 
@@ -408,12 +437,11 @@ class WindowsInstaller:
         fname = os.path.basename(fpath)
         fname_base, ext = os.path.splitext(fname)
 
-        if ext != ".py":
+        content = build_windows_start_code(fpath, ext, self.python)
+        if not content:
             return
-        
-        # 只支持Python
+
         self.expected_names.add(fname_base + ".bat")
-        content = self.BAT_SCRIPT_TEMPLATE.format(python = self.python, fpath = fpath.replace("\\", "\\\\"), duck_rush_dir=DIR_PATH)
         bat_path = os.path.join(self.dirname, fname_base + ".bat")
 
         # 检查文件是否存在且内容一致
@@ -470,14 +498,14 @@ class WindowsInstaller:
             os.makedirs(self.dirname)
 
         self.create_bat_files([SRC_PATH] + (extra_roots or []), filter_names=filter_names)
-        # 单独添加的外部脚本(原始路径, 不复制): 为其中的 .py 生成指向源文件的 .bat 启动器
+        # 单独添加的外部脚本(原始路径, 不复制): 生成指向源文件的 .bat 启动器
         for fpath in (external_files or []):
             if not os.path.isfile(fpath):
                 continue
             fb = os.path.basename(fpath)
             if filter_names is not None and os.path.splitext(fb)[0] not in filter_names:
                 continue
-            # create_file 仅处理 .py (其余扩展名直接返回, 与 .sh 在 Windows 下不生成包装一致)
+            # create_file 按扩展名生成对应的启动器 (.py 调解释器, .sh 调 bash, .bat/.cmd 用 call)
             self.create_file(fpath)
         # 仅安装指定命令时不清理其它已存在的脚本, 避免误删
         if filter_names is None:
@@ -589,7 +617,11 @@ def add_path_windows(bin_dir):
 
 
 def build_unix_start_code(fpath: str, ext: str, python: str) -> str:
-    """构建 unix 启动脚本; 末尾的 echo 输出一个换行, 避免命令输出未以换行结束时与 shell 的 prompt 混在同一行。"""
+    """构建 unix 启动脚本; 末尾的 echo 输出一个换行, 避免命令输出未以换行结束时与 shell 的 prompt 混在同一行。
+
+    Windows 批处理 (.bat/.cmd) 无法在 unix 下执行, 返回空串。
+    """
+    ext = ext.lower()
     if ext == ".py":
         return f"{python} %r \"$@\"\necho" % fpath
     if ext == ".sh":

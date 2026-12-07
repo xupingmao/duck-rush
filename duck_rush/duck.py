@@ -3,6 +3,7 @@
 # @since 2020/02/25 12:34:29
 # @modified 2020/03/02 12:20:17
 import sys
+import io
 import argparse
 import os
 import time
@@ -67,16 +68,25 @@ class DuckCommand:
     def __init__(self, fpath):
         self.fpath = fpath
         self.fname  = os.path.basename(fpath)
-        self.name, self.ext = os.path.splitext(self.fname)
+        self.name, ext = os.path.splitext(self.fname)
+        self.ext = ext.lower()
 
     def match(self, name):
         # TODO 相似度>90%
         return self.name.find(name) >= 0
 
     def execute(self, args):
-        args = " ".join([escape_arg(arg) for arg in args])
+        args = list(args)
         if self.ext == ".py":
-            os.system("python3 %s %s" % (escape_arg(self.fpath), args))
+            os.system("python3 %s %s" % (
+                escape_arg(self.fpath), " ".join(escape_arg(arg) for arg in args)))
+        elif self.ext == ".sh":
+            subprocess.run(["bash", self.fpath] + args)
+        elif self.ext in WINDOWS_BATCH_EXT_SET:
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", self.fpath] + args)
+            else:
+                sys.stderr.write("Windows 批处理脚本无法在当前平台执行: %s\n" % self.fpath)
         # 命令输出结束时补一个换行, 避免输出与 shell 的 prompt 混在同一行
         sys.stdout.write("\n")
 
@@ -84,7 +94,10 @@ def is_executable_file(fpath):
     name, ext = os.path.splitext(fpath)
     return ext in EXECTABLE_FILE_EXT_SET
 
-COMMAND_EXT_SET = {".py", ".sh"}
+COMMAND_EXT_SET = {".py", ".sh", ".bat", ".cmd"}
+# `duck add` 接受的脚本类型: 前两者跨平台, 后两者为 Windows 批处理
+ADD_SCRIPT_EXT_SET = {".py", ".sh", ".bat", ".cmd"}
+WINDOWS_BATCH_EXT_SET = {".bat", ".cmd"}
 SKIP_DIRS_FOR_LIST = {"web-tools", "gui-tools", "lib", "data", "local", "__pycache__"}
 
 
@@ -165,6 +178,8 @@ def get_desc_by_help(cmd: "DuckCommand", timeout: int = 3) -> str:
         cmdline = [sys.executable, cmd.fpath, "-h"]
     elif cmd.ext == ".sh":
         cmdline = ["bash", cmd.fpath, "-h"]
+    elif cmd.ext in WINDOWS_BATCH_EXT_SET and os.name == "nt":
+        cmdline = ["cmd", "/c", cmd.fpath, "-h"]
     else:
         return ""
     try:
@@ -300,11 +315,13 @@ def add_src_dir_func(args):
     install_func(args)
 
 ADD_TOOL_USAGE = "用法: duck add <脚本路径> [<脚本路径> ...]\n" \
-                  "  把单个 .py/.sh 脚本文件注册为 duck 工具:\n" \
+                  "  把单个 .py/.sh/.bat/.cmd 脚本文件注册为 duck 工具:\n" \
                   "  .py: 不复制, 记录原始路径并在 ~/.duck-rush/bin 生成启动器\n" \
                   "       (Windows: .bat, 其它平台: bash) 直接执行源文件\n" \
-                  "  .sh: 复制到 ~/.duck-rush/external-tools/ 并登记该目录\n" \
-                  "  二者均登记到 duck.json, 重装/升级后依然生效"
+                  "  .sh: 复制到 ~/.duck-rush/external-tools/, 由 bash 启动器执行\n" \
+                  "  .bat/.cmd: 复制到 ~/.duck-rush/external-tools/, 由 cmd 启动器调用\n" \
+                  "       (仅 Windows 支持)\n" \
+                  "  后三类会登记 external-tools 目录到 duck.json, 重装/升级后依然生效"
 
 def add_tool_func(args):
     """把单个脚本文件注册为 duck 工具(外部工具目录 + 包装脚本)。
@@ -314,6 +331,7 @@ def add_tool_func(args):
 
     Python 脚本不再复制, 而是把原始路径记入 duck.json 的 external_tools,
     由 install.py 生成指向源文件的启动器(.bat/.sh), 这样源文件更新后无需重新 add。
+    .sh/.bat/.cmd 仍复制到 external-tools/, 由 install.py 按平台生成对应启动器。
     """
     if args.args and args.args[0] in ("-h", "--help"):
         print(ADD_TOOL_USAGE)
@@ -332,8 +350,11 @@ def add_tool_func(args):
             sys.stderr.write("文件不存在: %s\n" % src)
             continue
         ext = os.path.splitext(src)[1].lower()
-        if ext not in (".py", ".sh"):
-            sys.stderr.write("仅支持 .py / .sh 脚本: %s\n" % src)
+        if ext not in ADD_SCRIPT_EXT_SET:
+            sys.stderr.write("仅支持 .py / .sh / .bat / .cmd 脚本: %s\n" % src)
+            continue
+        if ext in WINDOWS_BATCH_EXT_SET and os.name != "nt":
+            sys.stderr.write("Windows 批处理脚本仅在 Windows 下支持, 已跳过: %s\n" % src)
             continue
         name = os.path.splitext(os.path.basename(src))[0]
         if ext == ".py":
@@ -343,7 +364,7 @@ def add_tool_func(args):
             installed.append(name)
             print("已登记脚本(不复制, 生成启动器): %s" % src)
         else:
-            # shell 脚本沿用复制策略, 复制到外部工具目录并登记
+            # shell / 批处理脚本沿用复制策略, 复制到外部工具目录并登记
             if meta.add_external_src_dir(ext_dir):
                 meta.save()
             os.makedirs(ext_dir, exist_ok=True)
@@ -416,13 +437,14 @@ def rm_src_dir_func(args: argparse.Namespace) -> None:
 RM_TOOL_USAGE = "用法: duck rm <命令名> [<命令名> ...]\n" \
                 "  移除已用 `duck add` 单独添加的单脚本命令:\n" \
                 "  .py: 从 duck.json 删除原始路径登记 (不删除源文件)\n" \
-                "  .sh: 删除复制到 ~/.duck-rush/external-tools/ 的副本, 并在该目录变空时注销它\n" \
-                "  二者均重新安装以清理 bin 下对应的过期包装脚本"
+                "  .sh/.bat/.cmd: 删除复制到 ~/.duck-rush/external-tools/ 的副本,\n" \
+                "                 并在该目录变空时注销它\n" \
+                "  均重新安装以清理 bin 下对应的过期包装脚本"
 
 def rm_tool_func(args: argparse.Namespace) -> None:
     """移除已用 `duck add` 单独添加的单脚本命令, 并清理对应包装脚本。
 
-    仅针对外部添加的命令: .py 不复制(只删登记), .sh 复制自外部工具目录(删副本)。
+    仅针对外部添加的命令: .py 不复制(只删登记), .sh/.bat/.cmd 复制自外部工具目录(删副本)。
     不删除用户自己的原始脚本文件; 移除后重新安装以清理 bin 下的过期脚本链接。
     """
     if args.args and args.args[0] in ("-h", "--help"):
@@ -444,8 +466,8 @@ def rm_tool_func(args: argparse.Namespace) -> None:
                 meta.remove_external_tool(p)
                 if name not in removed:
                     removed.append(name)
-        # 复制到 external-tools 的 .sh / .py 副本: 直接删除文件
-        for ext in (".sh", ".py"):
+        # 复制到 external-tools 的 .sh / .bat / .cmd / .py 副本: 直接删除文件
+        for ext in (".sh", ".bat", ".cmd", ".py"):
             copied = os.path.join(ext_dir, name + ext)
             if os.path.isfile(copied):
                 os.remove(copied)
@@ -595,9 +617,9 @@ ACTION_DESC = {
     "install": "安装全部工具: 装依赖 -> 安装 duck_utils -> 生成命令包装脚本 -> 生成命令简介缓存; 也可 `duck install <命令>` 只安装指定命令",
     "upgrade": "拉取最新代码 (git pull) 并重新安装",
     "add-src-dir": "登记外部工具源码目录, 更新 duck.json 并重新生成脚本链接",
-    "add": "把单个脚本文件(.py/.sh)注册为 duck 工具: 复制到外部工具目录、登记并生成包装脚本",
+    "add": "把单个脚本文件(.py/.sh/.bat/.cmd)注册为 duck 工具: 登记并生成包装脚本(.bat/.cmd 仅 Windows)",
     "rm-src-dir": "移除已登记的外部工具源码目录(只删 duck.json 登记, 不删源文件), 并重装清理脚本链接",
-    "rm": "移除已用 duck add 添加的单脚本命令(.py 删登记/.sh 删副本), 并重装清理包装脚本",
+    "rm": "移除已用 duck add 添加的单脚本命令(.py 删登记/其余删副本), 并重装清理包装脚本",
     "pip-install": "在 duck-rush 的虚拟环境(venv)中安装 Python 库, 默认多镜像源重试",
     "dir": "打印 duck-rush 项目根目录的绝对路径",
     "meta": "展示安装元数据 (~/.duck-rush/duck.json) 的关键信息",
@@ -633,7 +655,25 @@ PARSER.add_argument("action", nargs = "?", help = "操作 (list/install/upgrade/
 PARSER.add_argument("args", nargs = "*", help = "参数")
 PARSER.add_argument("-s", "--short", action = "store_true", help = "list 模式: 只打印命令名称, 不打印简介")
 
+def ensure_utf8_output_for_pipe() -> None:
+    """stdout 被重定向(管道/文件)时强制 UTF-8 输出, 避免 Windows 下按 GBK 编码污染下游。
+
+    真实控制台(TTY)下 Python 3.6+ 已通过 _WindowsConsoleIO 写 Unicode, 与 chcp 无关, 不做改动。
+    """
+    stdout = sys.stdout
+    if not isinstance(stdout, io.TextIOWrapper) or stdout.isatty():
+        return
+    try:
+        stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        # Python 3.6 没有 reconfigure; 用原 buffer 重建 TextIOWrapper
+        try:
+            sys.stdout = io.TextIOWrapper(stdout.detach(), encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
 def main():
+    ensure_utf8_output_for_pipe()
     args, unknown = PARSER.parse_known_args()
     global _UNKNOWN_ARGS
     _UNKNOWN_ARGS = unknown

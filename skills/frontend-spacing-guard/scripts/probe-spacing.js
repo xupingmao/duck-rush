@@ -37,8 +37,11 @@
     'table-footer-group': 1, 'table-column': 1, 'table-column-group': 1
   };
 
+  // 按"段落级文本"对待的标签，用 minTextGap（6px）判定。
+  // li 不在此列：列表项本来就该比段落排得紧（GitHub 渲染 markdown 列表也只留 3~4px），
+  // 用 6px 会把所有文档型列表全判为过紧；0px 仍按 sibling-too-close 判 critical。
   var TEXT_TAGS = {
-    h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, p: 1, li: 1, blockquote: 1,
+    h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, p: 1, blockquote: 1,
     pre: 1, figcaption: 1, label: 1, dt: 1, dd: 1, caption: 1, legend: 1
   };
 
@@ -110,9 +113,28 @@
     return !!(s.backgroundImage && s.backgroundImage !== 'none');
   }
 
-  function hasBorder(s) {
-    return px(s.borderTopWidth) > 0 || px(s.borderRightWidth) > 0 ||
-      px(s.borderBottomWidth) > 0 || px(s.borderLeftWidth) > 0;
+  function borderSideCount(s) {
+    var n = 0;
+    if (px(s.borderTopWidth) > 0) n++;
+    if (px(s.borderRightWidth) > 0) n++;
+    if (px(s.borderBottomWidth) > 0) n++;
+    if (px(s.borderLeftWidth) > 0) n++;
+    return n;
+  }
+
+  /**
+   * 是否"自带面/边界"。背景，或两条以上的边框。
+   *
+   * 单条边框不算：列表行的 border-bottom、标题的下划线、页脚的 border-top 都是**分割线**，
+   * 它们的左右是敞开的，不能当成容器边界——否则「行间距由 padding 承担」的表格型布局会被误判成贴死。
+   */
+  function isDecorated(s) {
+    return hasBg(s) || borderSideCount(s) >= 2;
+  }
+
+  /** content-flush 用的"面"：背景，或三面以上边框。一条分割线撑不起"文字贴着面"的判断 */
+  function isSurface(s) {
+    return hasBg(s) || borderSideCount(s) >= 3;
   }
 
   function cssPath(el) {
@@ -177,7 +199,122 @@
   }
 
   /**
-   * 判断 A、B 两元素的相对位置，返回间距。
+   * 墨迹范围（ink）：元素内部"真正看得见的东西"——文字行盒 + 图片/输入框等替换元素。
+   *
+   * 为什么不直接用 border box 量间距：padding 是元素自己留出的空白，line-height 的 leading
+   * 也是空白。按 border box 量，"padding: 8px + 一行字"的导航行会算成 0px 间距，
+   * "padding: 7px 0 的表格行"会算成 0px 间距——这两类是全站最常见的误报来源。
+   * 规则想表达的是"字与字挤不挤"，那就量字到字。
+   */
+  var inkCache = new Map();
+  var INK_REPLACED = 'img, svg, video, canvas, iframe, input, textarea, select';
+
+  function inkBounds(el, cache) {
+    if (inkCache.has(el)) return inkCache.get(el);
+
+    var box = el.getBoundingClientRect();
+    var s = style(el, cache);
+    // 裁到内容盒（不是 border box）：文字被 ellipsis / overflow:hidden 截断时，
+    // Range 量出来的行宽是"未截断"的原始宽度，不裁会把 padding 一起算成文字，
+    // 于是 padding: 12px 的卡片被判成"文字贴右边框"。
+    var clipL = box.left + px(s.paddingLeft) + px(s.borderLeftWidth);
+    var clipT = box.top + px(s.paddingTop) + px(s.borderTopWidth);
+    var clipR = box.right - px(s.paddingRight) - px(s.borderRightWidth);
+    var clipB = box.bottom - px(s.paddingBottom) - px(s.borderBottomWidth);
+    if (clipR - clipL < 1) { clipL = box.left; clipR = box.right; }
+    if (clipB - clipT < 1) { clipT = box.top; clipB = box.bottom; }
+
+    var r = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    var found = false;
+
+    function add(rect) {
+      if (!rect || rect.width <= 0.5 || rect.height <= 0.5) return;
+      var l = Math.max(rect.left, clipL);
+      var t = Math.max(rect.top, clipT);
+      var rr = Math.min(rect.right, clipR);
+      var b = Math.min(rect.bottom, clipB);
+      if (rr - l <= 0.5 || b - t <= 0.5) return;
+      r.left = Math.min(r.left, l);
+      r.top = Math.min(r.top, t);
+      r.right = Math.max(r.right, rr);
+      r.bottom = Math.max(r.bottom, b);
+      found = true;
+    }
+
+    // 文本节点：Range 量出的行盒高度 = line-height，所以 leading 也算进"墨迹"里
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || !node.nodeValue.trim()) continue;
+      var pe = node.parentElement;
+      if (!pe) continue;
+      if (IGNORE_TAGS[pe.tagName.toLowerCase()] === 1) continue;
+      var range = document.createRange();
+      range.selectNodeContents(node);
+      var rects = range.getClientRects();
+      for (var i = 0; i < rects.length; i++) add(rects[i]);
+    }
+
+    // 替换元素自身就是墨迹（图片墙、输入框、播放器…）
+    var rep = el.querySelectorAll(INK_REPLACED);
+    for (var k = 0; k < rep.length; k++) {
+      if (rep[k] === el) continue;
+      if (style(rep[k], cache).display === 'none') continue;
+      add(rep[k].getBoundingClientRect());
+    }
+
+    // 量不到任何内容（select 的 option、被裁掉的文本、纯占位块）：
+    // 退回**内容盒**而不是 border box —— 空白的定位点就是 padding 的内侧，
+    // 退回 border box 会把 padding 也算成"文字贴边"（下拉框就是典型案例）
+    var out = found
+      ? r
+      : { left: clipL, top: clipT, right: clipR, bottom: clipB };
+    inkCache.set(el, out);
+    return out;
+  }
+
+  /** 两个元素沿 axis 的"字到字"距离；负值（墨迹相交）按 0 处理 */
+  function inkDistance(A, B, axis, ra, rb, cache) {
+    var ia = inkBounds(A, cache);
+    var ib = inkBounds(B, cache);
+    var d;
+    if (axis === 'v') {
+      d = (rb.top >= ra.bottom - 0.5) ? ib.top - ia.bottom : ia.top - ib.bottom;
+    } else {
+      d = (rb.left >= ra.right - 0.5) ? ib.left - ia.right : ia.left - ib.right;
+    }
+    return d < 0 ? 0 : d;
+  }
+
+  /** 扣掉 padding 与边框后的内容区（浮层"压到 padding"不算压字） */
+  function contentRect(r, s) {
+    return {
+      left: r.left + px(s.paddingLeft) + px(s.borderLeftWidth),
+      top: r.top + px(s.paddingTop) + px(s.borderTopWidth),
+      right: r.right - px(s.paddingRight) - px(s.borderRightWidth),
+      bottom: r.bottom - px(s.paddingBottom) - px(s.borderBottomWidth),
+      width: 0,
+      height: 0
+    };
+  }
+
+  /**
+   * 单行 + 行高足够大（≥1.6×字号）时，leading 已经把两行字撑开了，
+   * 再要求 margin 就是重复留白（如 line-height:2 的信息行列表）。
+   */
+  function isAiryText(el, cache) {
+    if (!hasOwnText(el)) return false;
+    var s = style(el, cache);
+    var fs = px(s.fontSize);
+    var lh = px(s.lineHeight);
+    if (!fs || !lh) return false;
+    if (lh / fs < 1.6) return false;
+    return el.getBoundingClientRect().height <= lh * 1.35;
+  }
+
+
+  /**
+   * 判断 A、B 两元素的相对位置，返回间距（border box 口径）。
    * 返回 null 表示不构成"相邻"关系（重叠或位置错乱），需交给重叠检测。
    */
   function distance(a, b) {
@@ -282,19 +419,34 @@
             var mr = mEl.getBoundingClientRect();
             var cov = overlapArea(fr, mr);
             if (cov < C.overlapArea) continue;
-            var coverRatio = cov / Math.min(fr.width * fr.height, mr.width * mr.height);
-            if (coverRatio < 0.15) continue; // 轻微擦碰不报
+            // 只盖住兄弟的 padding 不算压字：搜索框里的放大镜、被 padding-bottom 预留的底部导航，
+            // 都落在兄弟预留的空白里。用内容区（扣 padding + 边框）判断。
+            var mContent = contentRect(mr, style(mEl, cache));
+            mContent.width = mContent.right - mContent.left;
+            mContent.height = mContent.bottom - mContent.top;
+            if (mContent.width <= 0 || mContent.height <= 0) continue;
+            var covContent = overlapArea(fr, mContent);
+            if (covContent < C.overlapArea) continue;
+            // 真正要紧的是"压到字"；只盖住卡片空白/纯装饰区不算
+            var coversInk = overlapArea(fr, inkBounds(mEl, cache)) >= C.overlapArea;
+            // fixed 定位的是页面级 chrome（FAB、toast、底栏），浮在内容上方是既定用法，
+            // 只有真的盖住字/图才算问题；absolute 的浮层留在容器内，盖住空白区域也算
+            if (!coversInk && style(fEl, cache).position === 'fixed') continue;
+            var coverRatio = covContent / Math.min(fr.width * fr.height, mContent.width * mContent.height);
+            if (!coversInk && coverRatio < 0.15) continue;
+            var coverPct = Math.max(1, Math.round(coverRatio * 100));
             push({
               rule: 'floater-covers-sibling',
               severity: 'warning',
               selector: cssPath(fEl),
               relatedSelector: cssPath(mEl),
               label: human(fEl) + ' ⟶ ' + human(mEl),
-              measured: Math.round(coverRatio * 100),
+              measured: coverPct,
               expected: 0,
               unit: '%',
-              message: human(fEl) + '（' + style(fEl, cache).position + ' 定位）压住了同容器内的 ' +
-                human(mEl) + '，遮住它 ' + Math.round(coverRatio * 100) + '% 的面积',
+              message: human(fEl) + '（' + style(fEl, cache).position + ' 定位）' +
+                (coversInk ? '压住了同容器内的 ' + human(mEl) + ' 的文字' :
+                  '遮住了同容器内的 ' + human(mEl) + ' ' + coverPct + '% 的面积'),
               hint: '若是弹窗/提示层可忽略；否则说明浮层没留出空间，检查 top/left 偏移或改回正常文档流'
             });
           }
@@ -308,6 +460,10 @@
       var g = totalGap(ps);
       var gapMissing = isFlexGrid && g.row <= 0 && g.col <= 0;
       var tightPairs = [];
+      // 父容器的内容宽度，用于识别"满宽堆叠的整条区域"
+      var pr = parent.getBoundingClientRect();
+      var parentInnerW = pr.width - px(ps.paddingLeft) - px(ps.paddingRight) -
+        px(ps.borderLeftWidth) - px(ps.borderRightWidth);
 
       for (var m = 0; m < kids.length - 1; m++) {
         var A = kids[m];
@@ -340,15 +496,25 @@
         if (dist.d < -0.5) continue;
 
         var isTextPair = TEXT_TAGS[A.tagName.toLowerCase()] === 1 || TEXT_TAGS[B.tagName.toLowerCase()] === 1;
-        // 两个元素各自已有背景或边框时，边界由视觉分隔承担，不靠空白，可以贴得更近
+        // 两侧各自有"面"（背景或 ≥2 条边框）时，底色/边框相贴就是视觉粘连，量盒子距离；
+        // 否则量"字到字"的墨迹距离 —— padding 撑开的空白与行高 leading 都不会被漏算。
         var sa = style(A, cache);
         var sb = style(B, cache);
-        var selfSeparated = (hasBg(sa) || hasBorder(sa)) && (hasBg(sb) || hasBorder(sb));
+        var selfSeparated = isDecorated(sa) && isDecorated(sb);
+        var axis = dist.axis;
+        // 满宽堆叠的整条区域（顶栏 / 搜索条 / 底部导航 / 分区）本来就首尾相接，
+        // 中间那条边框就是分隔符，0 gap 属于 app shell 骨架，不是忘了写 gap
+        if (axis === 'v' && parentInnerW > 0 &&
+            ra.width >= parentInnerW * 0.98 && rb.width >= parentInnerW * 0.98 &&
+            (px(sa.borderBottomWidth) > 0 || px(sb.borderTopWidth) > 0)) continue;
+        var dVal = selfSeparated ? dist.d : inkDistance(A, B, axis, ra, rb, cache);
         var limit = (isTextPair && !selfSeparated) ? C.minTextGap : C.minSiblingGap;
-        if (dist.d >= limit) continue;
+        // 双方都是「行高 ≥1.6 的单行文本」时，leading 已经撑开了行距，再要 margin 属重复留白
+        if (axis === 'v' && !selfSeparated && isAiryText(A, cache) && isAiryText(B, cache)) continue;
+        if (dVal >= limit) continue;
 
         tightPairs.push({
-          a: A, b: B, d: dist.d, axis: dist.axis, limit: limit, text: isTextPair
+          a: A, b: B, d: dVal, axis: axis, limit: limit, text: isTextPair
         });
       }
 
@@ -443,23 +609,29 @@
       if (!isVisible(box, cache)) continue;
       if (insideTable(box)) continue;
       var bs = style(box, cache);
-      var decorated = hasBg(bs) || hasBorder(bs);
-      if (!decorated) continue;
+      // 单条边框（列表行 border-bottom、标题下划线）撑不起"面"，文字贴左右边并不难看
+      if (!isSurface(bs)) continue;
       if (textLen(box) < 2) continue;
 
       var br = box.getBoundingClientRect();
       if (br.width < 28 || br.height < 20) continue; // 徽章/标签之类不算
 
-      var pads = [px(bs.paddingTop), px(bs.paddingRight), px(bs.paddingBottom), px(bs.paddingLeft)];
-      var minPad = Math.min.apply(null, pads);
-      if (minPad >= C.minPadding) continue;
+      // 量"文字墨迹到边框内侧"的真实距离，而不是 padding 声明值：
+      // 固定高度 + flex 居中的按钮（padding-top: 0，但上下各留 9px）不该被误报。
+      var ink = inkBounds(box, cache);
+      var insets = [
+        { edge: '上', v: ink.top - br.top - px(bs.borderTopWidth) },
+        { edge: '右', v: br.right - ink.right - px(bs.borderRightWidth) },
+        { edge: '下', v: br.bottom - ink.bottom - px(bs.borderBottomWidth) },
+        { edge: '左', v: ink.left - br.left - px(bs.borderLeftWidth) }
+      ];
+      var worst = insets[0];
+      for (var wi = 1; wi < insets.length; wi++) {
+        if (insets[wi].v < worst.v) worst = insets[wi];
+      }
+      if (worst.v >= C.minPadding) continue;
 
-      // 边框宽度可以提供视觉呼吸，扣除
-      var borderMin = Math.min(px(bs.borderTopWidth), px(bs.borderRightWidth), px(bs.borderBottomWidth), px(bs.borderLeftWidth));
-      if (minPad + borderMin >= C.minPadding) continue;
-
-      var edges = ['top', 'right', 'bottom', 'left'];
-      var worstEdge = edges[pads.indexOf(minPad)];
+      var minPad = Math.max(0, Math.round(worst.v * 10) / 10);
       push({
         rule: 'content-flush',
         severity: 'warning',
@@ -468,7 +640,8 @@
         measured: minPad,
         expected: C.minPadding,
         unit: 'px',
-        message: human(box) + ' 有背景/边框，但 ' + worstEdge + ' 内边距只有 ' + minPad + 'px，文字贴着边框',
+        edge: worst.edge,
+        message: human(box) + ' 有背景/边框，但内容距' + worst.edge + '边只有 ' + minPad + 'px，文字贴着边框',
         hint: '给该容器加 padding，例如 padding: ' + (C.minPadding * 2) + 'px ' + (C.minPadding * 3) + 'px'
       });
     }
@@ -511,8 +684,15 @@
         if (taps.indexOf(other) === -1) continue;
         if (!isVisible(other, cache)) continue;
         if (isOutOfFlow(other, cache) || isOutOfFlow(el, cache)) continue;
-        var d2 = distance(rr, other.getBoundingClientRect());
+        var ro = other.getBoundingClientRect();
+        var d2 = distance(rr, ro);
         if (!d2) continue;
+        // WCAG 2.5.8 的 spacing 例外：两个目标沿分隔方向都 ≥ minTapSize 时，
+        // 以各自中心为圆心、直径 24px 的点击圆不会相交，贴得近也不构成误触
+        // （侧栏 38px 高的导航行、34px 的工具栏按钮属于此类）。
+        var extA = d2.axis === 'v' ? rr.height : rr.width;
+        var extB = d2.axis === 'v' ? ro.height : ro.width;
+        if (Math.min(extA, extB) >= C.minTapSize) continue;
         if (d2.d >= 0 && d2.d < C.minTapGap) {
           push({
             rule: 'tap-targets-too-close',

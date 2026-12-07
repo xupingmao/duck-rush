@@ -16,15 +16,16 @@
             background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
             color: #333;
             min-height: 100vh;
-            padding: 16px;
+            padding: 10px;
         }
 
         .container {
-            max-width: 800px;
-            margin: 0 auto;
+            max-width: none;
+            margin: 0;
+            min-height: calc(100vh - 20px);
             background: white;
-            border-radius: 12px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
             overflow: hidden;
         }
 
@@ -164,7 +165,8 @@
             }
 
             .container {
-                border-radius: 8px;
+                min-height: calc(100vh - 16px);
+                border-radius: 6px;
             }
 
             header {
