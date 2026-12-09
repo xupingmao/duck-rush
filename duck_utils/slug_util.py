@@ -46,14 +46,9 @@ def _to_pinyin(text: str, sep: str) -> str:
     return sep.join(str(item) for item in syllables)
 
 
-def slugify_basename(name: str, options: Optional[SlugOptions] = None) -> str:
-    """把文件名(不含目录)转换成 slug 形式。
-
-    扩展名保持原样; 转换后主名部分为空时返回空字符串, 由调用方决定如何处理。
-    """
-    opts = options if options is not None else SlugOptions()
-    namepart, ext = os.path.splitext(name)
-    converted = _to_pinyin(namepart, opts.pinyin_sep)
+def _slugify_core(text: str, opts: SlugOptions) -> str:
+    """把任意文本转成 slug 主体(不含扩展名处理)。"""
+    converted = _to_pinyin(text, opts.pinyin_sep)
     decomposed = unicodedata.normalize("NFKD", converted)
 
     pieces: list = []
@@ -66,10 +61,30 @@ def slugify_basename(name: str, options: Optional[SlugOptions] = None) -> str:
         else:
             pieces.append(REPLACE_SEP)
 
-    slug = UNDERSCORE_RE.sub(REPLACE_SEP, "".join(pieces)).strip(REPLACE_SEP)
+    return UNDERSCORE_RE.sub(REPLACE_SEP, "".join(pieces)).strip(REPLACE_SEP)
+
+
+def slugify_basename(name: str, options: Optional[SlugOptions] = None) -> str:
+    """把文件名(不含目录)转换成 slug 形式。
+
+    扩展名保持原样; 转换后主名部分为空时返回空字符串, 由调用方决定如何处理。
+    """
+    opts = options if options is not None else SlugOptions()
+    namepart, ext = os.path.splitext(name)
+    slug = _slugify_core(namepart, opts)
     if not slug:
         return ""
     return slug + ext
+
+
+def slugify_text(text: str, options: Optional[SlugOptions] = None) -> str:
+    """把普通文本转成 slug。
+
+    与 slugify_basename 不同, 不按扩展名切分: 文本里的点号等符号也转成下划线。
+    结果为空时返回空字符串, 由调用方决定如何处理。
+    """
+    opts = options if options is not None else SlugOptions()
+    return _slugify_core(text, opts)
 
 
 def needs_truncation(name: str, max_length: int = DEFAULT_MAX_LENGTH) -> bool:

@@ -9,20 +9,18 @@ import socket
 import unittest
 import tempfile
 import threading
-import importlib.util
 from http.server import HTTPServer
+from unittest import mock
 
 PROJECT_ROOT = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "..")
 )
 WEB_TOOLS_DIR = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
-SERVER_PATH = os.path.join(WEB_TOOLS_DIR, "duck-server.py")
+if WEB_TOOLS_DIR not in sys.path:
+    sys.path.insert(0, WEB_TOOLS_DIR)
 
-spec = importlib.util.spec_from_file_location("duck_server", SERVER_PATH)
-assert spec != None
-assert spec.loader != None
-ds = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ds)
+# 服务端实现已迁移到 server/，直接加载实现模块（而非兼容入口）
+from server import duck_server as ds
 
 Request = ds.Request
 BaseBizHandler = ds.BaseBizHandler
@@ -33,6 +31,8 @@ create_server = ds.create_server
 _register_example_routes = ds._register_example_routes
 DEFAULT_HOST = ds.DEFAULT_HOST
 DEFAULT_PORT = ds.DEFAULT_PORT
+PORT_ENV_VAR = ds.PORT_ENV_VAR
+resolve_port = ds.resolve_port
 
 
 def _free_port():
@@ -62,6 +62,73 @@ class TestRequest(unittest.TestCase):
     def test_empty_query(self):
         req = Request("/path", {}, b"", "GET", {}, ("0.0.0.0", 0))
         self.assertEqual(req.query, {})
+
+
+class TestResolvePort(unittest.TestCase):
+    """端口解析优先级：参数 > 环境变量 > 默认值"""
+
+    def setUp(self) -> None:
+        self._old_value = os.environ.get(PORT_ENV_VAR)
+
+    def tearDown(self) -> None:
+        if self._old_value is None:
+            os.environ.pop(PORT_ENV_VAR, None)
+        else:
+            os.environ[PORT_ENV_VAR] = self._old_value
+
+    def test_default_when_nothing_set(self) -> None:
+        os.environ.pop(PORT_ENV_VAR, None)
+        self.assertEqual(resolve_port(), DEFAULT_PORT)
+
+    def test_param_wins_over_env(self) -> None:
+        os.environ[PORT_ENV_VAR] = "4000"
+        self.assertEqual(resolve_port(3000), 3000)
+
+    def test_explicit_zero_wins_over_env(self) -> None:
+        # 只要显式传入就算"参数指定"，取值合法性交由调用方判断
+        os.environ[PORT_ENV_VAR] = "4000"
+        self.assertEqual(resolve_port(0), 0)
+
+    def test_env_used_without_param(self) -> None:
+        os.environ[PORT_ENV_VAR] = "4000"
+        self.assertEqual(resolve_port(), 4000)
+
+    def test_env_value_is_trimmed(self) -> None:
+        os.environ[PORT_ENV_VAR] = "  4000  "
+        self.assertEqual(resolve_port(), 4000)
+
+    def test_invalid_env_falls_back_to_default(self) -> None:
+        for value in ("abc", "", "0", "-1", "65536"):
+            with self.subTest(value=value):
+                os.environ[PORT_ENV_VAR] = value
+                self.assertEqual(resolve_port(), DEFAULT_PORT)
+
+
+class TestMainPortPriority(unittest.TestCase):
+    def setUp(self) -> None:
+        self._old_value = os.environ.get(PORT_ENV_VAR)
+
+    def tearDown(self) -> None:
+        if self._old_value is None:
+            os.environ.pop(PORT_ENV_VAR, None)
+        else:
+            os.environ[PORT_ENV_VAR] = self._old_value
+
+    def _run_main(self, argv: list) -> mock.Mock:
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(ds, "DuckServer") as server_cls:
+            ds.main()
+        return server_cls
+
+    def test_main_uses_env_when_no_port_arg(self) -> None:
+        os.environ[PORT_ENV_VAR] = "4321"
+        server_cls = self._run_main(["duck-server.py"])
+        self.assertEqual(server_cls.call_args.kwargs["port"], 4321)
+
+    def test_main_arg_overrides_env(self) -> None:
+        os.environ[PORT_ENV_VAR] = "4321"
+        server_cls = self._run_main(["duck-server.py", "--port", "3000"])
+        self.assertEqual(server_cls.call_args.kwargs["port"], 3000)
 
 
 class TestDuckServer(unittest.TestCase):

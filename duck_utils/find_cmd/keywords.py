@@ -43,7 +43,7 @@ COMMAND_KEYWORDS: Dict[str, List[str]] = {
     "duck-download": ["download", "下载"],
     "duck-wget": ["download", "下载"],
     "duck-to-utf8": ["encoding", "utf8", "编码", "转码"],
-    "duck-slug": ["slug", "pinyin", "filename", "重命名", "拼音"],
+    "duck-slug": ["slug", "pinyin", "filename", "text", "重命名", "拼音", "文本"],
     "duck-rename": ["rename", "重命名"],
     "duck-fix-portrait": ["photo", "image", "rotate", "图片", "照片", "旋转"],
     "duck-count-lines": ["lines", "count", "代码行", "统计"],

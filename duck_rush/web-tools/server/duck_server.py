@@ -6,9 +6,12 @@ Duck HTTP Server - 基于 http.server 的可扩展 Web 服务器
 本文件位于 web-tools/server/，由 web-tools/duck-server.py 兼容入口转发启动。
 
 Usage:
-    python duck-server.py              # 启动服务器（默认端口 8000）
-    python duck-server.py --port 3000  # 指定端口
-    python duck-server.py --help       # 显示帮助信息
+    python duck-server.py                        # 启动服务器（默认端口 8000）
+    python duck-server.py --port 3000            # 通过参数指定端口
+    DUCK_SERVER_PORT=3000 python duck-server.py  # 通过环境变量指定端口
+    python duck-server.py --help                 # 显示帮助信息
+
+端口优先级：命令行参数 > 环境变量 DUCK_SERVER_PORT > 默认值 8000。
 """
 
 import os
@@ -30,6 +33,7 @@ from .markdown_api import HANDLERS as MARKDOWN_HANDLERS
 #  配置
 # ──────────────────────────────────────────────
 DEFAULT_PORT: int = 8000
+PORT_ENV_VAR: str = "DUCK_SERVER_PORT"
 DEFAULT_HOST: str = "0.0.0.0"
 
 class ServerConfig:
@@ -44,6 +48,33 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log: logging.Logger = logging.getLogger("duck-server")
+
+
+def resolve_port(port: Optional[int] = None) -> int:
+    """按优先级解析监听端口：参数 > 环境变量 > 默认值。
+
+    环境变量的值必须是 1~65535 的整数；非法值记录警告后回退到默认值。
+    """
+    if port is not None:
+        return port
+
+    raw_value = os.environ.get(PORT_ENV_VAR)
+    if raw_value:
+        try:
+            env_port = int(raw_value.strip())
+        except ValueError:
+            log.warning(
+                "环境变量 %s=%r 不是有效端口，使用默认值 %d",
+                PORT_ENV_VAR, raw_value, DEFAULT_PORT,
+            )
+        else:
+            if 1 <= env_port <= 65535:
+                return env_port
+            log.warning(
+                "环境变量 %s=%d 超出端口范围，使用默认值 %d",
+                PORT_ENV_VAR, env_port, DEFAULT_PORT,
+            )
+    return DEFAULT_PORT
 
 
 class Request:
@@ -442,7 +473,10 @@ def _register_example_routes() -> None:
 # ── 命令行入口 ────────────────────────────────
 def main() -> int:
     parser = argparse.ArgumentParser(description="Duck HTTP Server")
-    parser.add_argument("--port", "-p", type=int, default=DEFAULT_PORT, help=f"端口号 (默认: {DEFAULT_PORT})")
+    parser.add_argument(
+        "--port", "-p", type=int, default=None,
+        help=f"端口号 (优先级: 参数 > 环境变量 {PORT_ENV_VAR} > 默认值 {DEFAULT_PORT})",
+    )
     parser.add_argument("--host", type=str, default=DEFAULT_HOST, help=f"监听地址 (默认: {DEFAULT_HOST})")
     parser.add_argument("--directory", "-d", type=str, default=None, help="服务目录 (默认: 当前目录)")
     parser.add_argument("--example-routes", action="store_true", help="注册示例 API 路由")
@@ -460,7 +494,7 @@ def main() -> int:
 
     server = DuckServer(
         host=args.host,
-        port=args.port,
+        port=resolve_port(args.port),
         directory=args.directory,
     )
 

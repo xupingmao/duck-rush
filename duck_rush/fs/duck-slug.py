@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""对文件名进行 slug 处理: 特殊符号转成下划线, 中文转成拼音。
+"""对文件名或输入文本进行 slug 处理: 特殊符号转下划线, 中文转拼音。
 
-用法:
+文件模式:
   duck-slug -n ./photos                 # 只读预览, 不修改任何文件
   duck-slug ./photos -r                 # 递归处理, 打印计划后确认再改名
   duck-slug ./photos -r -y              # 跳过整体确认, 直接改名
@@ -10,19 +10,26 @@
   duck-slug ./a.txt ./b.txt -n          # 处理指定的多个文件
   duck-find . -name "*.txt" | duck-slug -i -n
 
+文本模式(只输出到 stdout, 不读写文件):
+  duck-slug -t "中文 标题!!"            # 输出 zhongwen_biaoti
+  duck-slug -t "Hello 世界" -t "另一个 文本"  # 每行输出一个结果
+  echo "中文 标题" | duck-slug -T       # 从标准输入逐行读取文本
+
 规则:
   * 中文按 pypinyin 常用词库转成拼音(无声调、小写), 可用 --pinyin-sep 加分隔符
   * 非 ASCII 字母数字(空格、标点等)统一转成 _, 连续的 _ 合并为一个
-  * 扩展名保持不变; 只处理文件, 不重命名目录
+  * 文件模式保留扩展名、只处理文件不重命名目录; 文本模式整段文本都参与转换
   * 默认小写 ASCII 字母, --keep-case 可保留原大小写
   * 默认忽略隐藏文件, -H 可一并处理
 
 长度处理:
   * 新文件名超过 --max-length(默认 255)时, 默认先询问是否截断:
     确认截断则改名, 否则跳过该文件; --long truncate/skip 可免交互指定策略
-  * 截断优先保留扩展名, 并去掉末尾多余的 _/-/.
+  * 文本模式无需确认, 默认直接截断; --long skip 可跳过超长结果
+  * 截断去掉末尾多余的 _/-/., 文件模式还会尽量保留扩展名
 """
 import argparse
+import locale
 import os
 import stat
 import sys
@@ -61,12 +68,27 @@ def is_hidden(path: str) -> bool:
     return False
 
 
+def read_stdin_text() -> str:
+    """读取标准输入, 兼容 UTF-8 与中文 Windows 的 GBK 管道输出。"""
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is None:
+        return sys.stdin.read()
+    data = buffer.read()
+    encodings = ["utf-8"]
+    for encoding in (locale.getpreferredencoding(False), "gbk"):
+        if encoding and encoding.lower() not in [e.lower() for e in encodings]:
+            encodings.append(encoding)
+    for encoding in encodings:
+        try:
+            return data.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
 def read_stdin_files() -> List[str]:
     """从标准输入按行读取文件路径, 忽略空行与 # 开头的注释行。"""
-    if sys.stdin.isatty():
-        lines: Sequence[str] = sys.stdin.readlines()
-    else:
-        lines = sys.stdin.read().splitlines()
+    lines: Sequence[str] = read_stdin_text().splitlines()
     files: List[str] = []
     for line in lines:
         path = line.strip().lstrip("\ufeff").strip()
@@ -178,14 +200,50 @@ def confirm(prompt: str) -> bool:
     return answer.strip().lower() in ("y", "yes")
 
 
+def read_text_stdin() -> List[str]:
+    """从标准输入按行读取待转换文本, 去掉行尾换行符。"""
+    return read_stdin_text().splitlines()
+
+
+def run_text_mode(
+    texts: Sequence[str],
+    options: slug_util.SlugOptions,
+    long_policy: str,
+) -> int:
+    """把输入文本逐行转成 slug 输出到 stdout, 不读写任何文件。"""
+    for text in texts:
+        if not text.strip():
+            continue
+        try:
+            slug = slug_util.slugify_text(text, options)
+        except slug_util.SlugDependencyError as ex:
+            print("错误: %s" % ex, file=sys.stderr)
+            return 1
+        if not slug:
+            continue
+        if slug_util.needs_truncation(slug, options.max_length):
+            if long_policy == "skip":
+                print("跳过超长文本: %s" % text[:40], file=sys.stderr)
+                continue
+            slug = slug_util.truncate_basename(slug, options.max_length)
+            print("提示: 超长结果已截断到 %s 字符" % options.max_length,
+                  file=sys.stderr)
+        print(slug)
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="文件名 slug 处理: 特殊符号转下划线, 中文转拼音; 支持只读预览与超长确认",
-        epilog="示例: duck-slug -n ./photos | duck-slug ./photos -r -y | "
-               "duck-slug ./photos --long truncate",
+        description="文件名或输入文本 slug 处理: 特殊符号转下划线, 中文转拼音",
+        epilog="示例: duck-slug -t '中文 标题!!' | echo '中文' | duck-slug -T | "
+               "duck-slug ./photos -r -y",
     )
-    parser.add_argument("paths", nargs="*", default=["./"], metavar="PATH",
-                        help="待处理的文件或目录(默认当前目录; -i 时忽略)")
+    parser.add_argument("paths", nargs="*", default=None, metavar="PATH",
+                        help="待处理的文件或目录(默认当前目录; -i 与文本模式时忽略)")
+    parser.add_argument("-t", "--text", action="append", default=[], metavar="TEXT",
+                        help="转换输入文本(可重复), 只输出结果到 stdout, 不处理文件")
+    parser.add_argument("-T", "--text-stdin", "--text-from-stdin", action="store_true",
+                        help="从标准输入按行读取待转换文本(与 -i 互斥)")
     parser.add_argument("-r", "--recursive", action="store_true",
                         help="递归处理子目录中的文件")
     parser.add_argument("-n", "--dry-run", action="store_true",
@@ -197,9 +255,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("-H", "--include-hidden", action="store_true",
                         help="一并处理隐藏文件(默认忽略)")
     parser.add_argument("--max-length", type=int, default=slug_util.DEFAULT_MAX_LENGTH,
-                        help="文件名长度上限, 默认 %(default)s")
+                        help="文件名/文本结果长度上限, 默认 %(default)s")
     parser.add_argument("--long", choices=LONG_POLICIES, default="ask",
-                        help="超长文件处理策略: ask=询问是否截断(默认), "
+                        help="超长处理策略: ask=询问是否截断(文本模式直接截断), "
                              "truncate=自动截断, skip=跳过")
     parser.add_argument("--keep-case", action="store_true",
                         help="保留 ASCII 字母原大小写(默认转小写)")
@@ -210,12 +268,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.max_length < 1:
         parser.error("--max-length 必须大于 0")
 
+    text_mode = bool(args.text) or args.text_stdin
+    if text_mode and (args.stdin or args.paths):
+        parser.error("文本模式(-t/-T)不能与文件路径参数或 -i 同时使用")
+    if args.text_stdin and sys.stdin.isatty():
+        parser.error("-T 需要从标准输入读取文本, 请通过管道传入")
+
     options = slug_util.SlugOptions(
         keep_case=args.keep_case,
         pinyin_sep=args.pinyin_sep,
         max_length=args.max_length,
     )
-    files = collect_files(args.paths, args.recursive, args.stdin, args.include_hidden)
+    if text_mode:
+        texts = list(args.text)
+        if args.text_stdin:
+            texts.extend(read_text_stdin())
+        return run_text_mode(texts, options, args.long)
+
+    paths = args.paths if args.paths is not None else ["./"]
+    files = collect_files(paths, args.recursive, args.stdin, args.include_hidden)
     try:
         plans, skipped = build_plans(files, options)
     except slug_util.SlugDependencyError as ex:

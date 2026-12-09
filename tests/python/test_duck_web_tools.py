@@ -76,6 +76,83 @@ class DuckWebToolsTest(unittest.TestCase):
         self.assertTrue(opened[0].startswith("file://"))
         start.assert_not_called()
 
+    def test_restart_stops_old_server_before_starting(self) -> None:
+        opened: List[str] = []
+        with patch.object(mod, "stop_existing_server", return_value=True) as stop, \
+                patch.object(mod, "is_port_in_use", return_value=False), \
+                patch.object(mod, "start_http_server", return_value=object()) as start, \
+                patch.object(mod, "open_browser", side_effect=record_opened(opened)), \
+                patch.object(mod, "_stop_server"), \
+                patch.object(mod.time, "sleep", side_effect=KeyboardInterrupt), \
+                patch.object(sys, "argv", ["duck-web-tools.py", "--restart", "--port", "8123"]):
+            rc = mod.main()
+        self.assertEqual(rc, 0)
+        stop.assert_called_once_with(8123)
+        start.assert_called_once_with(8123, extra_args=[])
+        self.assertEqual(opened, ["http://localhost:8123/index.html"])
+
+    def test_restart_aborts_when_old_server_cannot_be_stopped(self) -> None:
+        with patch.object(mod, "stop_existing_server", return_value=False) as stop, \
+                patch.object(mod, "start_http_server") as start, \
+                patch.object(mod, "open_browser") as browser, \
+                patch.object(sys, "argv", ["duck-web-tools.py", "--restart", "--port", "8123"]):
+            rc = mod.main()
+        self.assertEqual(rc, 1)
+        stop.assert_called_once_with(8123)
+        start.assert_not_called()
+        browser.assert_not_called()
+
+    def test_restart_rejected_in_file_mode(self) -> None:
+        with patch.object(mod, "stop_existing_server") as stop, \
+                patch.object(mod, "open_browser") as browser, \
+                patch.object(sys, "argv", ["duck-web-tools.py", "--restart", "--file"]):
+            rc = mod.main()
+        self.assertEqual(rc, 2)
+        stop.assert_not_called()
+        browser.assert_not_called()
+
+    def test_stop_existing_server_terminates_duck_server(self) -> None:
+        with patch.object(mod, "find_server_pids", return_value=[4242]), \
+                patch.object(mod, "read_command_line", return_value="python duck-server.py --port 8000"), \
+                patch.object(mod, "terminate_server_process") as terminate, \
+                patch.object(mod, "wait_for_port_release", return_value=True):
+            result = mod.stop_existing_server(8000)
+        self.assertTrue(result)
+        terminate.assert_called_once_with(4242)
+
+    def test_stop_existing_server_refuses_foreign_process(self) -> None:
+        with patch.object(mod, "find_server_pids", return_value=[9999]), \
+                patch.object(mod, "read_command_line", return_value="nginx: master process"), \
+                patch.object(mod, "terminate_server_process") as terminate:
+            result = mod.stop_existing_server(8000)
+        self.assertFalse(result)
+        terminate.assert_not_called()
+
+    def test_parse_windows_netstat_pids(self) -> None:
+        text = (
+            "  Proto  Local Address          Foreign Address        State           PID\n"
+            "  TCP    0.0.0.0:8000           0.0.0.0:0              LISTENING       4242\n"
+            "  TCP    [::]:8000              [::]:0                 LISTENING       4242\n"
+            "  TCP    0.0.0.0:8001           0.0.0.0:0              LISTENING       1111\n"
+            "  TCP    127.0.0.1:5555         127.0.0.1:8000         ESTABLISHED     9999\n"
+        )
+        self.assertEqual(mod.parse_windows_netstat_pids(text, 8000), [4242])
+
+    def test_parse_lsof_and_ss_pids(self) -> None:
+        self.assertEqual(mod.parse_lsof_pids("4242\n4242\n9999\n"), [4242, 9999])
+        ss_text = (
+            'LISTEN 0 128 0.0.0.0:8000 0.0.0.0:* users:(("python.exe",pid=4242,fd=3))\n'
+            'LISTEN 0 128 0.0.0.0:8001 0.0.0.0:* users:(("python.exe",pid=7777,fd=3))\n'
+        )
+        self.assertEqual(mod.parse_ss_pids(ss_text, 8000), [4242])
+
+    def test_is_duck_server_command(self) -> None:
+        self.assertTrue(mod.is_duck_server_command(
+            "C:\\Python\\python.exe D:\\web-tools\\duck-server.py --port 8000"))
+        self.assertTrue(mod.is_duck_server_command("python -m server.duck_server --port 8000"))
+        self.assertFalse(mod.is_duck_server_command("nginx: master process"))
+        self.assertFalse(mod.is_duck_server_command(""))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -149,7 +149,15 @@ class WindowsWrapperTest(unittest.TestCase):
         self.assertIn('call "%s" %%*' % escaped, bat)
         self.assertIn('bash "%s" %%*' % escaped, sh)
         self.assertIn('"python.exe" "%s" %%*' % escaped, py)
+        self.assertIn("set \"PYTHONPATH=%s;%%PYTHONPATH%%\"" % PROJECT_ROOT, py)
         self.assertEqual(install_mod.build_windows_start_code(fpath, ".md", "python.exe"), "")
+
+    def test_build_unix_start_code_sets_pythonpath(self) -> None:
+        code = install_mod.build_unix_start_code("tool.py", ".py", "python3")
+        self.assertIn("export PYTHONPATH=", code)
+        self.assertIn(PROJECT_ROOT, code)
+        self.assertIn("python3", code)
+        self.assertEqual(install_mod.build_unix_start_code("tool.md", ".md", "python3"), "")
 
     def test_create_file_generates_bat_wrapper(self) -> None:
         with tempfile.TemporaryDirectory() as td:

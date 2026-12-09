@@ -46,6 +46,20 @@ class SlugUtilTest(unittest.TestCase):
         self.assertEqual(slug_util.slugify_basename("already_slug.txt"),
                          "already_slug.txt")
 
+    def test_slugify_text_does_not_split_extension(self):
+        self.assertEqual(slug_util.slugify_text("中文 标题!!.txt"),
+                         "zhongwen_biaoti_txt")
+        self.assertEqual(slug_util.slugify_text("hello world!!"),
+                         "hello_world")
+
+    def test_slugify_text_options(self):
+        opts = slug_util.SlugOptions(keep_case=True, pinyin_sep="_")
+        self.assertEqual(slug_util.slugify_text("Hello 世界", opts),
+                         "Hello_shi_jie")
+
+    def test_slugify_text_empty(self):
+        self.assertEqual(slug_util.slugify_text("!!!"), "")
+
     def test_needs_truncation(self):
         self.assertTrue(slug_util.needs_truncation("a" * 256))
         self.assertFalse(slug_util.needs_truncation("a" * 255))

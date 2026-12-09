@@ -394,7 +394,16 @@ def is_script_file(fpath):
 
 # Windows 启动器模板。末尾的 echo( 输出一个换行, 避免命令输出未以换行结束时
 # 与 shell 的 prompt 混在同一行。.bat/.cmd 用 call 调用, 以便执行完返回本脚本。
-BAT_SCRIPT_TEMPLATE = "\r\n@echo off\r\nset DUCK_RUSH_DIR={duck_rush_dir}\r\n\"{python}\" \"{fpath}\" %*\r\necho(\r\n"
+# 包装脚本启动的源码位于仓库内, 但 sys.path[0] 是脚本所在目录, 不含仓库根。
+# 若不显式加入仓库根, Python 会从 venv 里导入可能过期的 duck_utils egg。
+# 这里把仓库根放到 PYTHONPATH 最前, 保证命令始终使用当前源码。
+BAT_SCRIPT_TEMPLATE = (
+    "\r\n@echo off\r\n"
+    "set DUCK_RUSH_DIR={duck_rush_dir}\r\n"
+    "set \"PYTHONPATH={duck_rush_dir};%PYTHONPATH%\"\r\n"
+    "\"{python}\" \"{fpath}\" %*\r\n"
+    "echo(\r\n"
+)
 SH_SCRIPT_TEMPLATE = "\r\n@echo off\r\nbash \"{fpath}\" %*\r\necho(\r\n"
 CMD_SCRIPT_TEMPLATE = "\r\n@echo off\r\ncall \"{fpath}\" %*\r\necho(\r\n"
 
@@ -623,7 +632,9 @@ def build_unix_start_code(fpath: str, ext: str, python: str) -> str:
     """
     ext = ext.lower()
     if ext == ".py":
-        return f"{python} %r \"$@\"\necho" % fpath
+        # 同 Windows 包装脚本: 保证 import duck_utils 优先命中仓库源码。
+        pythonpath = "export PYTHONPATH='%s'${PYTHONPATH:+:$PYTHONPATH}\n" % DIR_PATH
+        return pythonpath + f"{python} %r \"$@\"\necho" % fpath
     if ext == ".sh":
         return "sh %r \"$@\"\necho" % fpath
     return ""
