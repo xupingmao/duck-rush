@@ -15,7 +15,7 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 - `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`sqlite_util`），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
 - `config/requirements.txt` — Python依赖（termcolor, fire, chardet, xlwt, xlrd）
 - `install.py` — 构建/安装编排脚本（**无其他构建系统**）
-- `lib/` — 第三方库（目前仅jquery-1.12.4）
+- `lib/` — 第三方库
 - `data/` — 运行时生成（命令索引、简介缓存等），已gitignore
 - `~/.duck-rush/` — 用户级安装根目录（跨平台统一，不在仓库内）：
   - `bin/` — 各命令的包装脚本（Windows: `*.bat`；Unix: 无扩展名），**已加入 PATH**，直接以命令名调用
@@ -104,3 +104,8 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
   `ansibrightblue`/`ansibrightyellow`/`ansibrightmagenta` 等 `ansibright*` 变体，
   而非 `ansigreen`/`ansiblue` 等偏暗的默认色（在深色背景下难以辨认）；
   使用 `termcolor` 时同理避免 `grey`/`dark_*` 这类偏暗颜色。
+
+## 技术选型原则
+- 复杂的文本处理逻辑避免使用正则表达式，优先考虑使用parser，确保逻辑正确性
+- 第三方依赖必须按版本分目录存放，路径格式为 `web-tools/lib/{库名}/{版本}/xxx.js`；HTML 与 JS 中的引用路径必须带版本号。{库名} 取该依赖自己的 npm 包名：插件必须用插件自身的库名（如 `markdown-it-task-lists`），不得放进被扩展库的目录（如 `markdown-it`）
+

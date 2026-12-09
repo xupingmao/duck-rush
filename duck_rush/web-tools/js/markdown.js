@@ -176,54 +176,111 @@
             .trim();
     }
 
-    // ------------------------------------------------------------------ 行内渲染
+    // ------------------------------------------------------------------ Markdown 引擎
+
+    var markdownPlugins = [];
+    var MARKDOWN_IT_VERSION = '15.0.3';
+    var TASK_LISTS_VERSION = '2.1.1';
+    var VENDOR_ROOT = '../lib/';
+
+    /** 浏览器优先用 lib 下的 UMD 全局，Node 测试直接 require 同一份带版本号的文件。 */
+    function loadScriptFactory(libraryName, version, fileName, globalName) {
+        if (global && typeof global[globalName] === 'function') {
+            return global[globalName];
+        }
+        if (typeof require === 'function') {
+            return require(VENDOR_ROOT + libraryName + '/' + version + '/' + fileName);
+        }
+        return null;
+    }
+
+    function getMarkdownItFactory() {
+        var factory = loadScriptFactory('markdown-it', MARKDOWN_IT_VERSION, 'markdown-it.umd.min.js', 'markdownit');
+        if (typeof factory !== 'function') {
+            throw new Error('markdown-it 未加载，请检查 lib/markdown-it/' + MARKDOWN_IT_VERSION + '/markdown-it.umd.min.js');
+        }
+        return factory;
+    }
+
+    /**
+     * 注册 markdown-it 插件。pluginFactory 返回插件函数，options 原样传给 md.use()。
+     * 示例：registerMarkdownPlugin(function () { return window.markdownitFootnote; });
+     */
+    function registerMarkdownPlugin(pluginFactory, options) {
+        markdownPlugins.push({ pluginFactory: pluginFactory, options: options });
+    }
+
+    // 内置插件：GFM 任务列表。其余扩展按需通过 registerMarkdownPlugin 注册。
+    registerMarkdownPlugin(function () {
+        return loadScriptFactory('markdown-it-task-lists', TASK_LISTS_VERSION, 'markdown-it-task-lists.min.js', 'markdownitTaskLists');
+    }, { enabled: false, label: true });
+
+    /** 标题 id 与 extractOutline() 的 md-h-N 保持一致。 */
+    function installHeadingIds(md) {
+        md.core.ruler.push('duck_heading_ids', function (state) {
+            var headingIndex = 0;
+            var tokens = state.tokens;
+            for (var i = 0; i < tokens.length; i++) {
+                if (tokens[i].type === 'heading_open') {
+                    headingIndex++;
+                    tokens[i].attrSet('id', 'md-h-' + headingIndex);
+                }
+            }
+        });
+    }
+
+    function rewriteUrlAttr(token, name, resolveUrl) {
+        var original = token.attrGet(name) || '';
+        var rewritten = resolveUrl ? resolveUrl(original) : original;
+        token.attrSet(name, isSafeUrl(rewritten) ? rewritten : '#');
+    }
+
+    /** 链接与图片统一走相对路径改写，外链保持原样。 */
+    function installLinkRenderers(md, resolveUrl) {
+        var defaultLinkOpen = md.renderer.rules.link_open || function (tokens, idx, options, env, self) {
+            return self.renderToken(tokens, idx, options);
+        };
+        md.renderer.rules.link_open = function (tokens, idx, options, env, self) {
+            var token = tokens[idx];
+            rewriteUrlAttr(token, 'href', resolveUrl);
+            token.attrSet('target', '_blank');
+            token.attrSet('rel', 'noopener noreferrer');
+            return defaultLinkOpen(tokens, idx, options, env, self);
+        };
+
+        var defaultImage = md.renderer.rules.image || function (tokens, idx, options, env, self) {
+            return self.renderToken(tokens, idx, options);
+        };
+        md.renderer.rules.image = function (tokens, idx, options, env, self) {
+            rewriteUrlAttr(tokens[idx], 'src', resolveUrl);
+            return defaultImage(tokens, idx, options, env, self);
+        };
+    }
+
+    function createMarkdownEngine(resolveUrl) {
+        var factory = getMarkdownItFactory();
+        var md = factory({ html: false, breaks: true, linkify: false, typographer: false });
+        installHeadingIds(md);
+        for (var i = 0; i < markdownPlugins.length; i++) {
+            var entry = markdownPlugins[i];
+            var plugin = entry.pluginFactory();
+            if (plugin) {
+                md.use(plugin, entry.options);
+            }
+        }
+        installLinkRenderers(md, resolveUrl);
+        return md;
+    }
+
+    function renderMarkdown(markdown, options) {
+        var resolveUrl = options && options.resolveUrl;
+        var text = markdown === undefined || markdown === null ? '' : String(markdown);
+        return createMarkdownEngine(resolveUrl).render(text);
+    }
 
     function renderInline(text, resolveUrl) {
-        var tokens = [];
-        var s = escapeHtml(text);
-
-        // 行内代码、图片、链接先占位；强调规则只作用于普通文本，
-        // 否则 URL 中的下划线（如 SD_0001）会被误判成斜体标记，破坏 href。
-        function hold(html) {
-            tokens.push(html);
-            return '\u0000TOKEN' + (tokens.length - 1) + '\u0000';
-        }
-
-        function applyEmphasis(value) {
-            return value.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-                .replace(/__([^_]+)__/g, '<strong>$1</strong>')
-                .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-                .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-                .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>');
-        }
-
-        s = s.replace(/`([^`]+)`/g, function (match, code) {
-            return hold('<code>' + code + '</code>');
-        });
-
-        function urlOf(raw) {
-            var url = String(raw || '').trim();
-            if (resolveUrl && typeof resolveUrl === 'function') {
-                url = resolveUrl(url);
-            }
-            return isSafeUrl(url) ? url : '#';
-        }
-
-        s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, function (match, alt, url, title) {
-            return hold('<img src="' + escapeHtml(urlOf(url)) + '" alt="' + alt + '"' +
-                (title ? ' title="' + title + '"' : '') + '>');
-        });
-
-        s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, function (match, label, url, title) {
-            return hold('<a href="' + escapeHtml(urlOf(url)) + '" target="_blank" rel="noopener noreferrer"' +
-                (title ? ' title="' + title + '"' : '') + '>' + applyEmphasis(label) + '</a>');
-        });
-
-        s = applyEmphasis(s);
-
-        return s.replace(/\u0000TOKEN(\d+)\u0000/g, function (match, index) {
-            return tokens[Number(index)];
-        });
+        var value = text === undefined || text === null ? '' : String(text);
+        return createMarkdownEngine(resolveUrl).renderInline(value);
     }
 
     // ------------------------------------------------------------------ 大纲提取
@@ -259,190 +316,6 @@
             }
         }
         return headings;
-    }
-
-    // ------------------------------------------------------------------ 列表渲染
-
-    function listItem(line) {
-        var match = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
-        if (!match) {
-            return null;
-        }
-        return {
-            indent: match[1].replace(/\t/g, '  ').length,
-            ordered: /^\d/.test(match[2]),
-            start: /^\d/.test(match[2]) ? parseInt(match[2], 10) : 1,
-            text: match[3]
-        };
-    }
-
-    function buildList(items, start, level, resolveUrl) {
-        var first = items[start];
-        var tag = first.ordered ? 'ol' : 'ul';
-        var attrs = first.ordered && first.start !== 1 ? ' start="' + first.start + '"' : '';
-        var html = '<' + tag + attrs + '>';
-        var i = start;
-        while (i < items.length) {
-            var item = items[i];
-            if (item.indent < level) {
-                break;
-            }
-            if (item.indent > level) {
-                // 嵌套列表挂到上一个 li 内
-                var nested = buildList(items, i, item.indent, resolveUrl);
-                html = html.replace(/<\/li>$/, nested.html + '</li>');
-                i = nested.next;
-                continue;
-            }
-            if (item.ordered !== first.ordered) {
-                break;
-            }
-            html += '<li>' + renderInline(item.text, resolveUrl) + '</li>';
-            i++;
-        }
-        return { html: html + '</' + tag + '>', next: i };
-    }
-
-    // ------------------------------------------------------------------ 表格渲染
-
-    function isTableSeparator(line) {
-        return /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
-    }
-
-    function splitTableRow(line) {
-        var trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-        return trimmed.split('|').map(function (cell) { return cell.trim(); });
-    }
-
-    function renderTable(headLine, sepLine, rows, resolveUrl) {
-        var head = splitTableRow(headLine);
-        var aligns = splitTableRow(sepLine).map(function (cell) {
-            if (/^:-+:$/.test(cell)) return 'center';
-            if (/-+:$/.test(cell)) return 'right';
-            return 'left';
-        });
-        function cells(values, tag) {
-            return values.map(function (value, i) {
-                var align = aligns[i] ? ' style="text-align:' + aligns[i] + '"' : '';
-                return '<' + tag + align + '>' + renderInline(value, resolveUrl) + '</' + tag + '>';
-            }).join('');
-        }
-        var body = rows.map(function (row) {
-            return '<tr>' + cells(splitTableRow(row), 'td') + '</tr>';
-        }).join('');
-        return '<table><thead><tr>' + cells(head, 'th') + '</tr></thead><tbody>' + body + '</tbody></table>';
-    }
-
-    // ------------------------------------------------------------------ 块级渲染
-
-    function startsBlock(line) {
-        return /^\s*(`{3,}|~{3,})/.test(line) ||
-            /^#{1,6}\s+/.test(line) ||
-            /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line) ||
-            /^\s*>\s?/.test(line) ||
-            listItem(line) !== null;
-    }
-
-    function renderMarkdown(markdown, options) {
-        var resolveUrl = options && options.resolveUrl;
-        var lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
-        var out = [];
-        var headingIndex = 0;
-        var i = 0;
-
-        while (i < lines.length) {
-            var line = lines[i];
-
-            if (line.trim() === '') {
-                i++;
-                continue;
-            }
-
-            // 代码块
-            var fenceMatch = line.match(/^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/);
-            if (fenceMatch) {
-                var marker = fenceMatch[1][0];
-                var lang = fenceMatch[2] || '';
-                var code = [];
-                i++;
-                while (i < lines.length && !new RegExp('^\\s*' + marker + '{' + fenceMatch[1].length + ',}\\s*$').test(lines[i])) {
-                    code.push(lines[i]);
-                    i++;
-                }
-                i++;
-                out.push('<pre><code' + (lang ? ' class="language-' + escapeHtml(lang) + '"' : '') + '>' +
-                    escapeHtml(code.join('\n')) + '</code></pre>');
-                continue;
-            }
-
-            // 标题
-            var heading = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
-            if (heading) {
-                var level = heading[1].length;
-                var id = 'md-h-' + (++headingIndex);
-                out.push('<h' + level + ' id="' + id + '">' + renderInline(heading[2], resolveUrl) + '</h' + level + '>');
-                i++;
-                continue;
-            }
-
-            // 分隔线
-            if (/^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-                out.push('<hr>');
-                i++;
-                continue;
-            }
-
-            // 引用
-            if (/^\s*>\s?/.test(line)) {
-                var quotes = [];
-                while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-                    quotes.push(renderInline(lines[i].replace(/^\s*>\s?/, ''), resolveUrl));
-                    i++;
-                }
-                out.push('<blockquote>' + quotes.join('<br>') + '</blockquote>');
-                continue;
-            }
-
-            // 列表
-            if (listItem(line)) {
-                var items = [];
-                while (i < lines.length && listItem(lines[i])) {
-                    items.push(listItem(lines[i]));
-                    i++;
-                }
-                out.push(buildList(items, 0, items[0].indent, resolveUrl).html);
-                continue;
-            }
-
-            // 表格
-            if (line.indexOf('|') >= 0 && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
-                var header = line;
-                var separator = lines[i + 1];
-                i += 2;
-                var rows = [];
-                while (i < lines.length && lines[i].trim() !== '' && lines[i].indexOf('|') >= 0) {
-                    rows.push(lines[i]);
-                    i++;
-                }
-                out.push(renderTable(header, separator, rows, resolveUrl));
-                continue;
-            }
-
-            // 段落
-            var paragraph = [];
-            while (i < lines.length && lines[i].trim() !== '' && !startsBlock(lines[i])) {
-                paragraph.push(renderInline(lines[i], resolveUrl));
-                i++;
-            }
-            if (paragraph.length === 0) {
-                // 兜底：遇到未知块结构时避免死循环
-                paragraph.push(renderInline(lines[i], resolveUrl));
-                i++;
-            }
-            out.push('<p>' + paragraph.join('<br>') + '</p>');
-        }
-
-        return out.join('\n');
     }
 
     // ------------------------------------------------------------------ 资源路径
@@ -986,6 +859,7 @@
         extractOutline: extractOutline,
         renderInline: renderInline,
         renderMarkdown: renderMarkdown,
+        registerMarkdownPlugin: registerMarkdownPlugin,
         makeAssetResolver: makeAssetResolver,
         makeMdLinkResolver: makeMdLinkResolver,
         init: initMarkdownPage

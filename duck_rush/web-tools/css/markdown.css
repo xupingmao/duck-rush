@@ -198,6 +198,9 @@ body {
 #mdPreview p { margin: 0.7em 0; }
 #mdPreview ul, #mdPreview ol { padding-left: 1.8em; margin: 0.6em 0; }
 #mdPreview li { margin: 0.2em 0; }
+#mdPreview ul.contains-task-list { list-style: none; padding-left: 0.4em; }
+#mdPreview li.task-list-item { display: flex; align-items: baseline; gap: 0.4em; }
+#mdPreview .task-list-item-checkbox { margin: 0; accent-color: var(--md-accent); }
 #mdPreview blockquote {
     margin: 0.8em 0;
     padding: 6px 14px;

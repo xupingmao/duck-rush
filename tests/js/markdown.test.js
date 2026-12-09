@@ -52,6 +52,8 @@ assert(html.includes('<code>code</code>'), '渲染行内代码');
 assert(html.includes('<li>第一项</li>'), '渲染列表');
 assert(html.includes('&lt;tag&gt;'), '代码块内容被 HTML 转义');
 assert(!html.includes('<h1 id="md-h-2">这不是标题</h1>'), '代码块内 # 不渲染为标题');
+const taskHtml = renderMarkdown('- [x] done\n- [ ] todo');
+assert(taskHtml.includes('type="checkbox"') && taskHtml.includes('checked'), '支持 GFM 任务列表');
 
 console.log('\n=== 表格与链接 ===');
 const tableHtml = renderMarkdown('| 名称 | 值 |\n| --- | ---: |\n| A | 1 |');
@@ -153,7 +155,22 @@ eq('保留 blob', images[0].blob.type, 'image/png');
 
 console.log('\n=== 安全 ===');
 assert(renderMarkdown('<script>alert(1)</script>').includes('&lt;script&gt;'), '原始 HTML 被转义');
-assert(!renderMarkdown('[x](javascript:alert(1))').includes('javascript:'), '禁止 javascript 链接');
+const jsHtml = renderMarkdown('[x](javascript:alert(1))');
+assert(!jsHtml.includes('href="javascript:') && !jsHtml.includes('<a '), '禁止 javascript 链接');
+
+console.log('\n=== 扩展插件 ===');
+MarkdownTool.registerMarkdownPlugin(function () {
+    return function (md) {
+        var defaultParagraph = md.renderer.rules.paragraph_open || function (tokens, idx, options, env, self) {
+            return self.renderToken(tokens, idx, options);
+        };
+        md.renderer.rules.paragraph_open = function (tokens, idx, options, env, self) {
+            tokens[idx].attrJoin('class', 'plugin-marker');
+            return defaultParagraph(tokens, idx, options, env, self);
+        };
+    };
+});
+assert(renderMarkdown('hello').includes('class="plugin-marker"'), '注册的扩展插件在渲染时生效');
 
 console.log('\n---------------------------------');
 console.log(`passed: ${passed}, failed: ${failed}`);
