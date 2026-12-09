@@ -81,7 +81,8 @@ def is_js_test(path: str) -> bool:
 def discover_tests(kind: str, extra_excludes: Sequence[str]) -> List[str]:
     """发现测试文件: kind 取 'python' 或 'js', 返回排序后的绝对路径"""
     matcher = is_python_test if kind == "python" else is_js_test
-    files = [p for p in walk_files(PROJECT_ROOT, extra_excludes) if matcher(p)]
+    test_root = os.path.join(PROJECT_ROOT, "tests")
+    files = [p for p in walk_files(test_root, extra_excludes) if matcher(p)]
     return sorted(files)
 
 

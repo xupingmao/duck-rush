@@ -35,19 +35,19 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 
 ## 测试
 
-- 多数脚本**无正式测试框架**，`tests/` 目录仅为用法示例
-- `duck_rush/text/test_duck_json.py` 是 unittest 单元测试(仅依赖标准库),
-  覆盖 duck-json 的算子与 CLI 行为; 运行: `python duck_rush/text/test_duck_json.py`
-- FloatBar GUI 含3个手动测试脚本：`gui-tools/floatbar/test_*.py`
-- `scripts/run_tests.py` 是**统一测试入口**: 自动发现 Python 测试(`test_*.py`/
-  `*_test.py`, 用 pytest 跑, 默认带 coverage 统计 `duck_rush`/`duck_utils` 覆盖率)
-  与 JavaScript 测试(`*.test.js`, 用 node 跑); 报告写入 `test-report.json`。
+- 所有自动化测试统一放在 `tests/` 下: Python 测试(`test_*.py`)在 `tests/python/`,
+  JavaScript 测试(`*.test.js`)在 `tests/js/`; 被测代码仍在 `duck_rush/`、`duck_utils/`
+- 测试通过统一的 `PROJECT_ROOT` 锚点定位源码: Python 用
+  `os.path.join(PROJECT_ROOT, ...)`, JS 用 `path.resolve(PROJECT_ROOT, ...)`;
+  不要依赖 `__file__`/`__dirname` 就近定位
+- FloatBar GUI 含3个手动测试脚本：`gui-tools/floatbar/test_*.py`(人工测试, 不纳入自动化)
+- `scripts/run_tests.py` 是**统一测试入口**: 自动发现 `tests/` 下的 Python 测试
+  (`test_*.py`/`*_test.py`, 用 pytest 跑, 默认带 coverage 统计 `duck_rush`/`duck_utils`
+  覆盖率)与 JavaScript 测试(`*.test.js`, 用 node 跑); 报告写入 `test-report.json`。
   常用参数: `<路径>` 只跑指定文件/目录、`-k EXPR` 过滤用例、`--no-js`/`--no-python`
   跳过某一类、`--no-coverage` 关覆盖率、`--html` 生成 HTML 报告(`htmlcov/`)、
-  `--exclude DIR` 额外排除目录。GUI 手工测试(`duck_rush/gui-tools/`)默认不纳入。
-- `duck_utils` 的单元测试就近放在被测模块旁(仅依赖标准库): `duck_utils/test_dir_util.py`
-  (目录筛选与遍历)、`duck_utils/find_assign/test_engine.py`(赋值搜索的目录筛选)
-- 直接 `python <脚本>` 执行单个测试文件
+  `--exclude DIR` 额外排除目录。
+- 直接 `python tests/python/<脚本>` 或 `node tests/js/<脚本>` 执行单个测试文件
 
 ## 开发注意事项
 
