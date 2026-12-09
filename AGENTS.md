@@ -10,7 +10,7 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 
 - `duck_rush/` — 主源码包，约110+个独立CLI脚本，按领域分目录
 - `duck_rush/duck.py` — CLI入口，按名称匹配并执行各脚本
-- `duck_rush/web-tools/` — 独立Web工具中心（SPA），入口 `index.html`
+- `duck_rush/web-tools/` — 独立Web工具中心，入口 `index.html`
 - `duck_rush/gui-tools/floatbar/` — tkinter浮动工具栏
 - `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`sqlite_util`），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
 - `config/requirements.txt` — Python依赖（termcolor, fire, chardet, xlwt, xlrd）

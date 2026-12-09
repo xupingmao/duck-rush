@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown 工具 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/markdown.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="md-app" id="mdApp">
+    <header class="md-topbar">
+        <span class="md-brand">📝 Markdown</span>
+        <span class="md-filename" id="mdFileName">未打开文件</span>
+        <span class="spacer"></span>
+        <button class="md-btn active" id="btnEdit" type="button">编辑</button>
+        <button class="md-btn" id="btnPreview" type="button">预览</button>
+        <button class="md-btn" id="btnUpload" type="button">上传附件</button>
+        <button class="md-btn primary" id="btnSave" type="button">保存</button>
+        <input type="file" id="fileUpload" multiple hidden>
+    </header>
+
+    <div class="md-notice" id="mdNotice" hidden></div>
+
+    <div class="md-columns">
+        <!-- 左：目录 -->
+        <aside class="md-panel">
+            <div class="md-panel-header">
+                <span>目录</span>
+                <button class="md-icon-btn" id="btnNewFile" type="button" title="新建 Markdown 文件">＋</button>
+                <button class="md-icon-btn" id="btnDirUp" type="button" title="上一级">↑</button>
+                <button class="md-icon-btn" id="btnDirRefresh" type="button" title="刷新">↻</button>
+            </div>
+            <div class="md-panel-header" style="font-weight:400;display:block">
+                <span class="path" id="mdDirPath" style="max-width:none;display:block">—</span>
+            </div>
+            <div class="md-dir-list" id="mdDirList"></div>
+        </aside>
+
+        <!-- 中：正文（默认编辑，可切预览） -->
+        <main class="md-panel">
+            <div class="md-panel-header">
+                <span>正文</span>
+                <span style="font-weight:400;color:var(--md-dim);font-size:11px;margin-left:auto">Ctrl+S 保存 · 可拖拽附件 / 粘贴图片</span>
+            </div>
+            <div class="md-editor-pane" id="mdEditorPane">
+                <textarea id="mdEditor" spellcheck="false" placeholder="在这里输入 Markdown…"></textarea>
+                <div id="mdPreview" style="display:none"></div>
+                <div class="md-drop-overlay" id="mdDropOverlay">松开鼠标上传附件</div>
+            </div>
+            <div class="md-statusbar"><span class="md-status" id="mdStatus">就绪</span></div>
+        </main>
+
+        <!-- 右：大纲 -->
+        <aside class="md-panel md-panel-outline">
+            <div class="md-panel-header"><span>大纲</span></div>
+            <nav class="md-outline" id="mdOutline">（暂无标题）</nav>
+        </aside>
+    </div>
+</div>
+
+<script src="../js/markdown.js"></script>
+</body>
+</html>

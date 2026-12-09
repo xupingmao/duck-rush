@@ -21,6 +21,11 @@ IS_PY2 = sys.version_info[0] == 2
 # 编码文件名时使用的扩展名（命中这些扩展名则认为已经是编码后的文件名）
 ENCODE_NAME_EXT = (".x0", ".xenc")
 
+# 尝试解码的顺序
+ENCODING_TUPLE = ("utf-8", "gbk", "gb18030", "mbcs", "latin_1")
+
+DEFAULT_ENCODING = "utf-8"
+
 class FsException(Exception):
     pass
 
@@ -55,20 +60,12 @@ def makedirs(dirname):
     return False
 
 def _try_read_file(path, mode = "r", limit = -1, encoding = 'utf-8'):
-    if IS_PY2:
-        with open(path) as fp:
-            if limit > 0:
-                content = fp.read(limit)
-            else:
-                content = fp.read()
-            return content.decode(encoding)
-    else:
-        with open(path, encoding=encoding) as fp:
-            if limit > 0:
-                content = fp.read(limit)
-            else:
-                content = fp.read()
-            return content
+    with open(path, encoding=encoding, mode=mode) as fp:
+        if limit > 0:
+            content = fp.read(limit)
+        else:
+            content = fp.read()
+        return content
 
 def read_file(path, mode = "r", limit = -1, raise_error = True):
     '''读取文件，尝试多种编码，编码别名参考标准库`Lib/encodings/aliases.py`
@@ -83,22 +80,15 @@ def read_file(path, mode = "r", limit = -1, raise_error = True):
         except Exception as e:
             last_err = e
     if raise_error:
-        raise Exception("readfile failed: %s" % path, last_err)
+        raise Exception(f"readfile failed: {path}", last_err)
 
 def write_file(path, content, mode = "wb"):
     import codecs
     dirname = os.path.dirname(path)
     makedirs(dirname)
 
-    with open(path, mode=mode) as fp:
-        if PY2 and isinstance(content, str):
-            # Python2 环境下, str和byte完全一样，不需要编码成utf8
-            buf = content
-        elif is_str(content):
-            buf = codecs.encode(content, "utf-8")
-        else:
-            buf = content
-        fp.write(buf)
+    with open(path, mode=mode, encoding=DEFAULT_ENCODING) as fp:
+        fp.write(content)
     return content
 
 
@@ -155,12 +145,14 @@ def decode_name(name: str) -> str:
     dirname = os.path.dirname(name)
     basename = os.path.basename(name)
     namepart, ext = os.path.splitext(basename)
+    encoding = DEFAULT_ENCODING
+    
     if ext in ENCODE_NAME_EXT:
         try:
             pad_size = 4 - len(namepart) % 4
             namepart += '=' * pad_size
             basename = base64.urlsafe_b64decode(
-                namepart.encode("utf-8")).decode("utf-8")
+                namepart.encode(encoding)).decode(encoding)
             return os.path.join(dirname, basename)
         except Exception:
             pass

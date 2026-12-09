@@ -37,15 +37,14 @@ const menuConfig = [
     {
         id: 'home',
         name: '首页',
-        url: 'web-tools-index.html',
         icon: '🏠',
-        comment: '一级菜单'
-    },
-    {
-        id: 'nav-tools',
-        name: '导航工具',
-        icon: '🌐',
-        children: [
+        tabs: [
+            {
+                id: 'tool-index',
+                name: '工具索引',
+                url: 'index.html',
+                description: '查看和搜索所有 Web 工具列表。'
+            },
             {
                 id: 'tool-hub',
                 name: '网址导航',
@@ -53,7 +52,7 @@ const menuConfig = [
                 description: "集成了各种 Web 工具的综合管理界面，支持分类浏览和快速访问。"
             },
         ],
-        comment: '二级菜单'
+        comment: '首页与导航合并为一级菜单，通过 Tabs 切换'
     },
     {
         id: 'development',

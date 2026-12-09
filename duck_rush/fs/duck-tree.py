@@ -106,13 +106,13 @@ def walk(dirpath: str, prefix: str, level: int, options: TreeOptions,
 
     for index, (name, is_dir) in enumerate(entries):
         is_last = index == len(entries) - 1
-        connector = "`-- " if is_last else "|-- "
+        connector = "└── " if is_last else "├── "
         full = os.path.join(dirpath, name)
         print(prefix + connector + decorate(name, full, is_dir, options))
 
         if is_dir:
             stat["dirs"] += 1
-            child_prefix = prefix + ("    " if is_last else "|   ")
+            child_prefix = prefix + ("    " if is_last else "│   ")
             walk(full, child_prefix, level + 1, options, stat)
         else:
             stat["files"] += 1

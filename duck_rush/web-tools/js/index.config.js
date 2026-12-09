@@ -3,15 +3,15 @@ const menuConfig = [
     {
         id: 'home',
         name: '首页',
-        url: 'pages/home.html',
         icon: '🏠',
-        description: '查看和搜索工具列表'
-    },
-    {
-        id: 'nav-tools',
-        name: '导航工具',
-        icon: '🌐',
+        description: '查看和搜索工具列表',
         tabs: [
+            {
+                id: 'tool-index',
+                name: '工具索引',
+                url: 'pages/home.html',
+                description: "查看和搜索所有 Web 工具列表。"
+            },
             {
                 id: 'tool-hub',
                 name: '网址导航',
@@ -192,6 +192,13 @@ const menuConfig = [
                 description: "包含常用脚本示例的工具，帮助您快速上手。"
             }
         ]
+    },
+    {
+        id: "markdown",
+        name: "Markdown 编辑器",
+        icon: "📝",
+        url: "pages/markdown.html",
+        description: "三栏 Markdown 编辑器：左侧文件目录，中间编辑/预览，右侧大纲；附件上传到 md 同级 attachments 目录。需要以 --http 模式启动工具中心。"
     },
     {
         id: "settings",
