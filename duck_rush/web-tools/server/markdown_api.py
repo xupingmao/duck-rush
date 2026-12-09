@@ -5,8 +5,8 @@
 注册到 duck-server.py 的 /api/md/* 路由上，供 web-tools 的 Markdown 页面调用。
 
 上传规则：
-- 附件保存在 Markdown 文件同级的 attachments 目录下；
-- 文件名 = yyyyMMddHHmmss + 原扩展名；
+- 附件保存在 Markdown 文件同级的 assets 目录下；
+- 文件名 = yyyyMMdd_HHmmss + 原扩展名；
 - 目标文件已存在时直接报错，不覆盖、不改名。
 """
 
@@ -27,7 +27,7 @@ FALLBACK_TEXT_ENCODINGS = ("utf-8", "gbk", "big5", "cp1252", "latin-1")
 # 保存文本时允许的编码，避免把客户端传入的任意编码名交给 open()
 SAVABLE_ENCODINGS = ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be",
                      "utf-32", "gbk", "big5", "cp1252", "latin-1")
-ATTACHMENTS_DIR = "attachments"
+ASSETS_DIR = "assets"
 ALLOWED_CLIENT_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
@@ -108,7 +108,7 @@ def build_attachment_path(
     original_name: str,
     now: Optional[datetime.datetime] = None,
 ) -> str:
-    """按 yyyyMMddHHmmss + 原扩展名生成附件绝对路径。"""
+    """按 yyyyMMdd_HHmmss + 原扩展名生成附件绝对路径。"""
     md_file = ensure_md_path(md_path)
     base = os.path.basename(str(original_name).replace("\\", "/").strip())
     if not base or base in (".", ".."):
@@ -119,8 +119,8 @@ def build_attachment_path(
         ext = ""
 
     moment = now or datetime.datetime.now()
-    dir_path = os.path.join(os.path.dirname(md_file), ATTACHMENTS_DIR)
-    return os.path.join(dir_path, moment.strftime("%Y%m%d%H%M%S") + ext)
+    dir_path = os.path.join(os.path.dirname(md_file), ASSETS_DIR)
+    return os.path.join(dir_path, moment.strftime("%Y%m%d_%H%M%S") + ext)
 
 
 def upload_attachment(
@@ -143,7 +143,7 @@ def upload_attachment(
     return {
         "name": name,
         "path": target,
-        "url": ATTACHMENTS_DIR + "/" + name,
+        "url": ASSETS_DIR + "/" + name,
         "originalName": os.path.basename(str(original_name).replace("\\", "/")),
         "size": len(data),
     }

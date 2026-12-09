@@ -59,10 +59,26 @@ console.log('\n=== 表格与链接 ===');
 const tableHtml = renderMarkdown('| 名称 | 值 |\n| --- | ---: |\n| A | 1 |');
 assert(tableHtml.includes('<th style="text-align:right">值</th>'), '表格列右对齐');
 assert(tableHtml.includes('<td style="text-align:right">1</td>'), '渲染表格单元格');
-const linkHtml = renderMarkdown('[外部](https://example.com) ![图](attachments/pic.png)');
+const linkHtml = renderMarkdown('[外部](https://example.com) ![图](assets/pic.png)');
 assert(linkHtml.includes('href="https://example.com"'), '保留外部链接');
-assert(linkHtml.includes('src="attachments/pic.png"'), '无 resolver 时保留相对路径');
+assert(linkHtml.includes('src="assets/pic.png"'), '无 resolver 时保留相对路径');
 assert(renderMarkdown('_斜体_ **加粗**').includes('<em>斜体</em>'), '普通下划线斜体仍生效');
+
+console.log('\n=== 附件下载名称 ===');
+const dlResolve = makeMdLinkResolver('D:/notes/dir/a.md', 'http://localhost:8000/pages/markdown.html');
+const dlHtml = renderMarkdown('[季度报表](assets/20261210_013548.pdf)', { resolveUrl: dlResolve });
+assert(dlHtml.includes('download="季度报表.pdf"'), '附件下载名取链接文字并补扩展名');
+assert(dlHtml.includes('href="/api/md/asset?'), '附件仍走 asset 接口');
+const dlWithExt = renderMarkdown('[季度报表.pdf](assets/20261210_013548.pdf)', { resolveUrl: dlResolve });
+assert(dlWithExt.includes('download="季度报表.pdf"'), '链接文字已含扩展名时不重复');
+const dlCode = renderMarkdown('[`代码`报表](assets/20261210_013548.png)', { resolveUrl: dlResolve });
+assert(dlCode.includes('download="代码报表.png"'), '行内代码链接文字参与下载名');
+const mdLinkDl = renderMarkdown('[说明](../shared/b.md)', { resolveUrl: dlResolve });
+assert(!mdLinkDl.includes('download='), 'md 链接不加下载名');
+const extLinkDl = renderMarkdown('[站点](https://example.com)', { resolveUrl: dlResolve });
+assert(!extLinkDl.includes('download='), '外部链接不加下载名');
+const noResolveDl = renderMarkdown('[报表](assets/x.pdf)');
+assert(!noResolveDl.includes('download='), '无 resolver 时不加下载名');
 
 const trickyHtml = renderMarkdown('| `SD_0001` | [index.md](SD_0001/index.md) |\n| --- | --- |', {
     resolveUrl: makeMdLinkResolver('D:/notes/INDEX.md', 'http://localhost/pages/markdown.html?mode=preview')
@@ -73,16 +89,16 @@ assert(trickyHtml.includes('<code>SD_0001</code>'), '行内代码中的下划线
 
 console.log('\n=== 附件 URL 解析 ===');
 const resolve = makeAssetResolver('D:/notes/demo.md');
-eq('相对附件路径', resolve('attachments/20261209211803.png'),
-    '/api/md/asset?path=' + encodeURIComponent('D:/notes/attachments/20261209211803.png'));
+eq('相对附件路径', resolve('assets/20261209_211803.png'),
+    '/api/md/asset?path=' + encodeURIComponent('D:/notes/assets/20261209_211803.png'));
 eq('http 链接不改写', resolve('https://example.com/a.png'), 'https://example.com/a.png');
 eq('锚点不改写', resolve('#section'), '#section');
 eq('上级目录归一化', resolve('../shared/logo.png'),
     '/api/md/asset?path=' + encodeURIComponent('D:/shared/logo.png'));
 eq('URL 编码的文件名解码', resolve('%E4%B8%AD%E6%96%87.png'),
     '/api/md/asset?path=' + encodeURIComponent('D:/notes/中文.png'));
-eq('附件锚点保留', resolve('attachments/a.png#frag'),
-    '/api/md/asset?path=' + encodeURIComponent('D:/notes/attachments/a.png') + '#frag');
+eq('附件锚点保留', resolve('assets/a.png#frag'),
+    '/api/md/asset?path=' + encodeURIComponent('D:/notes/assets/a.png') + '#frag');
 
 console.log('\n=== 相对 md 链接 ===');
 eq('相对路径解析', resolveRelativePath('D:/notes/dir/a.md', './b.md'),
@@ -103,8 +119,8 @@ assert(mdHref.includes('path=' + encodeURIComponent('D:/notes/shared/b.md')), 'm
 assert(!mdHref.includes('dir='), 'md 链接不再写入 dir 参数');
 assert(mdHref.includes('mode=preview'), 'md 链接保留预览模式');
 assert(mdHref.endsWith('#%E6%A0%87%E9%A2%98'), 'md 链接保留锚点');
-eq('非 md 附件仍走附件接口', resolveLink('attachments/pic.png'),
-    '/api/md/asset?path=' + encodeURIComponent('D:/notes/dir/attachments/pic.png'));
+eq('非 md 附件仍走附件接口', resolveLink('assets/pic.png'),
+    '/api/md/asset?path=' + encodeURIComponent('D:/notes/dir/assets/pic.png'));
 eq('外部链接保持原样', resolveLink('https://example.com/x.md'), 'https://example.com/x.md');
 assert(renderMarkdown('[说明](../shared/b.md)', { resolveUrl: resolveLink })
     .includes('href="/pages/markdown.html?'), '预览渲染中 md 链接被改写');

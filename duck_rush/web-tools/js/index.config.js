@@ -198,7 +198,7 @@ const menuConfig = [
         name: "Markdown 编辑器",
         icon: "📝",
         url: "pages/markdown.html",
-        description: "三栏 Markdown 编辑器：左侧文件目录，中间编辑/预览，右侧大纲；附件上传到 md 同级 attachments 目录。需要以 --http 模式启动工具中心。"
+        description: "三栏 Markdown 编辑器：左侧文件目录，中间编辑/预览，右侧大纲；附件上传到 md 同级 assets 目录。需要以 --http 模式启动工具中心。"
     },
     {
         id: "settings",

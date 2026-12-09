@@ -229,6 +229,44 @@
         });
     }
 
+    // asset 接口根路径：用于识别指向本地附件的链接（这类链接可指定下载名）
+    var ASSET_API_PATH = '/api/md/asset';
+
+    /** 提取链接文字：link_open 与 link_close 之间的 text/code_inline token 内容。 */
+    function collectLinkText(tokens, idx) {
+        var parts = [];
+        for (var i = idx + 1; i < tokens.length; i++) {
+            if (tokens[i].type === 'link_close') {
+                break;
+            }
+            if (tokens[i].type === 'text' || tokens[i].type === 'code_inline') {
+                parts.push(tokens[i].content);
+            }
+        }
+        return parts.join('').trim();
+    }
+
+    /** 从原始相对链接中取扩展名（含点），忽略查询串与锚点。 */
+    function extensionFromUrl(url) {
+        var clean = String(url || '').split('#')[0].split('?')[0];
+        var name = clean.replace(/\\/g, '/').split('/').pop() || '';
+        var dot = name.lastIndexOf('.');
+        return dot > 0 ? name.slice(dot) : '';
+    }
+
+    /** 用链接文字生成下载文件名，补上原扩展名（文字已带该扩展名则不重复）。 */
+    function buildDownloadName(text, originalUrl) {
+        var base = String(text || '').trim();
+        if (!base) {
+            return '';
+        }
+        var ext = extensionFromUrl(originalUrl);
+        if (ext && base.toLowerCase().slice(-ext.length) !== ext.toLowerCase()) {
+            return base + ext;
+        }
+        return base;
+    }
+
     function rewriteUrlAttr(token, name, resolveUrl) {
         var original = token.attrGet(name) || '';
         var rewritten = resolveUrl ? resolveUrl(original) : original;
@@ -242,9 +280,18 @@
         };
         md.renderer.rules.link_open = function (tokens, idx, options, env, self) {
             var token = tokens[idx];
+            var original = token.attrGet('href') || '';
             rewriteUrlAttr(token, 'href', resolveUrl);
             token.attrSet('target', '_blank');
             token.attrSet('rel', 'noopener noreferrer');
+            // 指向 asset 接口的附件链接：用 markdown 链接文字作为下载文件名
+            var rewritten = token.attrGet('href') || '';
+            if (rewritten.indexOf(ASSET_API_PATH + '?') === 0) {
+                var downloadName = buildDownloadName(collectLinkText(tokens, idx), original);
+                if (downloadName) {
+                    token.attrSet('download', downloadName);
+                }
+            }
             return defaultLinkOpen(tokens, idx, options, env, self);
         };
 

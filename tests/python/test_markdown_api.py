@@ -58,14 +58,14 @@ class MarkdownApiTest(unittest.TestCase):
     def test_timestamp_naming(self) -> None:
         now = datetime.datetime(2026, 12, 9, 21, 18, 3)
         target = api.build_attachment_path(self.md_path, "截图.png", now)
-        self.assertEqual(os.path.basename(target), "20261209211803.png")
-        self.assertEqual(os.path.dirname(target), os.path.join(self.tmpdir, "attachments"))
+        self.assertEqual(os.path.basename(target), "20261209_211803.png")
+        self.assertEqual(os.path.dirname(target), os.path.join(self.tmpdir, "assets"))
 
     def test_upload_conflict_raises(self) -> None:
         now = datetime.datetime(2026, 12, 9, 21, 18, 3)
         first = api.upload_attachment(self.md_path, "a.png", b"one", now)
-        self.assertEqual(first["name"], "20261209211803.png")
-        self.assertEqual(first["url"], "attachments/20261209211803.png")
+        self.assertEqual(first["name"], "20261209_211803.png")
+        self.assertEqual(first["url"], "assets/20261209_211803.png")
         with self.assertRaises(FileExistsError):
             api.upload_attachment(self.md_path, "b.png", b"two", now)
         with open(first["path"], "rb") as fp:
@@ -77,7 +77,7 @@ class MarkdownApiTest(unittest.TestCase):
         request = FakeRequest({"path": self.md_path, "name": "b.png"}, b"two")
 
         def raise_conflict(*args: Any, **kwargs: Any) -> None:
-            raise FileExistsError("文件名冲突: 20261209211803.png 已存在")
+            raise FileExistsError("文件名冲突: 20261209_211803.png 已存在")
 
         original = api.upload_attachment
         api.upload_attachment = raise_conflict
