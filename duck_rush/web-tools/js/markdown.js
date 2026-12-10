@@ -66,8 +66,9 @@
         }
         // 兼容旧链接：统一后不再保留 dir 参数
         url.searchParams.delete('dir');
-        if (mode === 'preview') {
-            url.searchParams.set('mode', 'preview');
+        // 默认视图是预览，故只把「编辑」这一非默认模式写进 URL
+        if (mode === 'edit') {
+            url.searchParams.set('mode', 'edit');
         } else {
             url.searchParams.delete('mode');
         }
@@ -82,7 +83,8 @@
         var path = params.get('path') || legacyDir;
         return {
             path: path,
-            mode: params.get('mode') === 'preview' ? 'preview' : 'edit',
+            // 默认预览，只有显式 mode=edit 才进编辑模式
+            mode: params.get('mode') === 'edit' ? 'edit' : 'preview',
             // null 表示单个 path 参数，需由服务端判断是目录还是文件；
             // true/false 是旧链接（只有 dir / dir+path）的兼容标记
             isDir: hasDir ? (hasPath ? false : true) : (path ? null : true)
@@ -416,7 +418,7 @@
             mdPath: '',
             content: '',
             dirty: false,
-            mode: 'edit',
+            mode: 'preview',
             fileKind: 'md',
             imageUrl: '',
             fileEncoding: '',
@@ -872,7 +874,7 @@
             }
         });
 
-        // 从 URL 参数恢复当前资源与视图模式（?path=...&mode=preview#anchor）
+        // 从 URL 参数恢复当前资源与视图模式（?path=...&mode=edit#anchor，缺省为预览）
         // path 可以是目录或文件；旧链接的 dir/path 组合也继续兼容
         var initial = readEditorState(window.location.search);
         setMode(initial.mode);

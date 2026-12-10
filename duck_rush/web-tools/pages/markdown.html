@@ -21,8 +21,8 @@
         <span class="md-brand">📝 Markdown</span>
         <span class="md-filename" id="mdFileName">未打开文件</span>
         <span class="spacer"></span>
-        <button class="md-btn active" id="btnEdit" type="button">编辑</button>
-        <button class="md-btn" id="btnPreview" type="button">预览</button>
+        <button class="md-btn" id="btnEdit" type="button">编辑</button>
+        <button class="md-btn active" id="btnPreview" type="button">预览</button>
         <button class="md-btn" id="btnUpload" type="button">上传附件</button>
         <button class="md-btn primary" id="btnSave" type="button">保存</button>
         <input type="file" id="fileUpload" multiple hidden>
@@ -45,15 +45,15 @@
             <div class="md-dir-list" id="mdDirList"></div>
         </aside>
 
-        <!-- 中：正文（默认编辑，可切预览） -->
+        <!-- 中：正文（默认预览，可切编辑） -->
         <main class="md-panel">
             <div class="md-panel-header">
                 <span>正文</span>
                 <span style="font-weight:400;color:var(--md-dim);font-size:11px;margin-left:auto">Ctrl+S 保存 · 可拖拽附件 / 粘贴图片</span>
             </div>
             <div class="md-editor-pane" id="mdEditorPane">
-                <textarea id="mdEditor" spellcheck="false" placeholder="在这里输入 Markdown…"></textarea>
-                <div id="mdPreview" style="display:none"></div>
+                <textarea id="mdEditor" spellcheck="false" placeholder="在这里输入 Markdown…" style="display:none"></textarea>
+                <div id="mdPreview"></div>
                 <div class="md-drop-overlay" id="mdDropOverlay">松开鼠标上传附件</div>
             </div>
             <div class="md-statusbar"><span class="md-status" id="mdStatus">就绪</span></div>

@@ -111,13 +111,13 @@ eq('外部链接不解析', resolveRelativePath('D:/notes/a.md', 'https://exampl
 eq('锚点单独不解析', resolveRelativePath('D:/notes/a.md', '#here'), null);
 eq('锚点文本归一化', normalizeAnchor('Hello, 世界!'), 'hello-世界');
 
-const EDITOR = 'http://localhost:8000/pages/markdown.html?dir=D%3A%2Fnotes&mode=preview';
+const EDITOR = 'http://localhost:8000/pages/markdown.html?dir=D%3A%2Fnotes&mode=edit';
 const resolveLink = makeMdLinkResolver('D:/notes/dir/a.md', EDITOR);
 const mdHref = resolveLink('../shared/b.md#%E6%A0%87%E9%A2%98');
 assert(mdHref.startsWith('/pages/markdown.html?'), 'md 链接指向编辑器自身');
 assert(mdHref.includes('path=' + encodeURIComponent('D:/notes/shared/b.md')), 'md 链接写入目标路径');
 assert(!mdHref.includes('dir='), 'md 链接不再写入 dir 参数');
-assert(mdHref.includes('mode=preview'), 'md 链接保留预览模式');
+assert(mdHref.includes('mode=edit'), 'md 链接沿用当前视图模式参数');
 assert(mdHref.endsWith('#%E6%A0%87%E9%A2%98'), 'md 链接保留锚点');
 eq('非 md 附件仍走附件接口', resolveLink('assets/pic.png'),
     '/api/md/asset?path=' + encodeURIComponent('D:/notes/dir/assets/pic.png'));
@@ -137,18 +137,21 @@ eq('目录也用 path 参数', MarkdownTool.buildEditorUrl('http://localhost/pag
 eq('清理旧 dir 参数', MarkdownTool.buildEditorUrl('http://localhost/pages/markdown.html?dir=C%3A%2Fnotes', 'C:/notes/a.md'),
     'http://localhost/pages/markdown.html?path=C%3A%2Fnotes%2Fa.md');
 eq('单个 path 需探测类型', MarkdownTool.readEditorState('?path=C%3A%2Fnotes%2Fa.md'),
-    { path: 'C:/notes/a.md', mode: 'edit', isDir: null });
+    { path: 'C:/notes/a.md', mode: 'preview', isDir: null });
 eq('旧链接只有 dir 视为目录', MarkdownTool.readEditorState('?dir=C%3A%2Fnotes'),
-    { path: 'C:/notes', mode: 'edit', isDir: true });
+    { path: 'C:/notes', mode: 'preview', isDir: true });
 eq('旧链接 dir+path 视为文件', MarkdownTool.readEditorState('?dir=C%3A%2Fnotes&path=C%3A%2Fnotes%2Fa.md'),
-    { path: 'C:/notes/a.md', mode: 'edit', isDir: false });
+    { path: 'C:/notes/a.md', mode: 'preview', isDir: false });
 eq('无参数视为根目录', MarkdownTool.readEditorState('?foo=1'),
-    { path: '', mode: 'edit', isDir: true });
-eq('写入预览模式', MarkdownTool.buildEditorUrl('http://localhost/pages/markdown.html', 'C:/notes/a.md', 'preview'),
-    'http://localhost/pages/markdown.html?path=C%3A%2Fnotes%2Fa.md&mode=preview');
-eq('编辑模式不写 mode 参数', MarkdownTool.buildEditorUrl('http://localhost/pages/markdown.html?mode=preview', '', 'edit'),
-    'http://localhost/pages/markdown.html');
-eq('读取预览模式', MarkdownTool.readEditorState('?mode=preview&path=C%3A%2Fnotes%2Fa.md'),
+    { path: '', mode: 'preview', isDir: true });
+eq('默认模式是预览', MarkdownTool.readEditorState('?path=C%3A%2Fnotes%2Fa.md').mode, 'preview');
+eq('预览模式不写 mode 参数', MarkdownTool.buildEditorUrl('http://localhost/pages/markdown.html?mode=edit', 'C:/notes/a.md', 'preview'),
+    'http://localhost/pages/markdown.html?path=C%3A%2Fnotes%2Fa.md');
+eq('写入编辑模式', MarkdownTool.buildEditorUrl('http://localhost/pages/markdown.html', 'C:/notes/a.md', 'edit'),
+    'http://localhost/pages/markdown.html?path=C%3A%2Fnotes%2Fa.md&mode=edit');
+eq('读取编辑模式', MarkdownTool.readEditorState('?mode=edit&path=C%3A%2Fnotes%2Fa.md'),
+    { path: 'C:/notes/a.md', mode: 'edit', isDir: null });
+eq('旧链接写出的 mode=preview 仍按预览处理', MarkdownTool.readEditorState('?mode=preview&path=C%3A%2Fnotes%2Fa.md'),
     { path: 'C:/notes/a.md', mode: 'preview', isDir: null });
 
 console.log('\n=== 剪贴板图片 ===');
