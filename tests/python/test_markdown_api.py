@@ -6,6 +6,7 @@
 
 import datetime
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -105,6 +106,42 @@ class MarkdownApiTest(unittest.TestCase):
         self.assertEqual(names, ["sub", "b.txt", "demo.md"])
         self.assertTrue(entries[0]["isDir"])
         self.assertTrue(entries[1]["isMd"] is False)
+
+    def test_create_directory(self) -> None:
+        target = api.create_directory(self.tmpdir, "  新目录  ")
+        self.assertEqual(target, os.path.join(self.tmpdir, "新目录"))
+        self.assertTrue(os.path.isdir(target))
+        self.assertIn("新目录", [entry["name"] for entry in api.list_directory(self.tmpdir)])
+
+    def test_create_directory_rejects_invalid_names(self) -> None:
+        for name in ("", "  ", ".", "..", "a/b", "a\\b", ".hidden", "a\x00b"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    api.create_directory(self.tmpdir, name)
+        with self.assertRaises(ValueError):
+            api.create_directory(os.path.join(self.tmpdir, "missing"), "ok")
+
+    def test_create_directory_conflict(self) -> None:
+        os.mkdir(os.path.join(self.tmpdir, "exists"))
+        for name in ("exists", "demo.md"):
+            with self.subTest(name=name):
+                with self.assertRaises(FileExistsError):
+                    api.create_directory(self.tmpdir, name)
+        handler = api.MarkdownMkdirHandler()
+        handler._res = FakeResponse()
+        body = json.dumps({"path": self.tmpdir, "name": "演示"}).encode("utf-8")
+        api.create_directory(self.tmpdir, "演示")
+        result = handler.do_POST(FakeRequest({}, body))
+        self.assertEqual(result["code"], 2)
+
+    def test_mkdir_handler(self) -> None:
+        handler = api.MarkdownMkdirHandler()
+        handler._res = FakeResponse()
+        body = json.dumps({"path": self.tmpdir, "name": "ok"}).encode("utf-8")
+        result = handler.do_POST(FakeRequest({}, body))
+        self.assertEqual(result["code"], 0)
+        self.assertEqual(result["data"]["path"], os.path.join(self.tmpdir, "ok"))
+        self.assertTrue(os.path.isdir(result["data"]["path"]))
 
     def test_describe_path(self) -> None:
         self.assertEqual(api.describe_path(self.tmpdir),

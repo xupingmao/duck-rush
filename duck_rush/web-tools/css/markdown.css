@@ -135,6 +135,57 @@ body {
 }
 .md-icon-btn:hover { color: var(--md-accent); border-color: var(--md-accent); }
 
+/* 新建文件/文件夹的名称输入弹窗（替代会被嵌入式预览屏蔽的 window.prompt） */
+.md-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 18, 30, 0.45);
+}
+.md-modal[hidden] { display: none !important; }
+.md-modal-box {
+    width: min(92vw, 420px);
+    padding: 18px;
+    background: var(--md-panel);
+    color: var(--md-text);
+    border: 1px solid var(--md-border);
+    border-radius: 10px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.md-modal-title { font-weight: 600; margin-bottom: 10px; }
+.md-modal-input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--md-border);
+    border-radius: 6px;
+    background: var(--md-panel);
+    color: var(--md-text);
+    font: inherit;
+    outline: none;
+}
+.md-modal-input:focus { border-color: var(--md-accent); box-shadow: 0 0 0 2px var(--md-accent-soft); }
+.md-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* .md-btn 默认按顶部紫色工具栏设计（白字/半透明白底），在白色弹窗里会看不见 */
+.md-modal .md-btn {
+    background: var(--md-hover);
+    color: var(--md-text);
+    border-color: var(--md-border);
+}
+.md-modal .md-btn:hover {
+    background: var(--md-accent-soft);
+    color: var(--md-accent);
+    border-color: var(--md-accent);
+}
+.md-modal .md-btn.primary {
+    background: var(--md-accent);
+    color: #fff;
+    border-color: var(--md-accent);
+}
+.md-modal .md-btn.primary:hover { filter: brightness(1.08); }
+
 .md-dir-list, .md-outline { flex: 1; overflow: auto; padding: 6px; }
 .md-dir-item {
     padding: 6px 9px;

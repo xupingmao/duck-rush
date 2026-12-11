@@ -15,6 +15,7 @@ Usage:
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -48,6 +49,67 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log: logging.Logger = logging.getLogger("duck-server")
+
+
+def safe_reason_phrase(message: Optional[str]) -> str:
+    """把错误信息转成可安全写入 HTTP 状态行的文本。
+
+    BaseHTTPRequestHandler 用 latin-1 编码状态行，中文异常文案直接传进去会抛
+    UnicodeEncodeError，反而把真正的错误淹没掉。
+    """
+    if not message:
+        return ""
+    return message.encode("latin-1", "replace").decode("latin-1")
+
+
+# 进程启动时间戳：与 duck-files 一致，用作静态资源缓存破坏版本号。
+# 每次（重新）启动服务都会变化，避免改了 js/css 后浏览器仍用旧缓存。
+START_TS: int = int(time.time())
+CACHE_BUST_PARAM: str = "v"
+_CACHE_ASSET_EXTENSIONS = (
+    ".js", ".mjs", ".css", ".png", ".jpg", ".jpeg", ".gif",
+    ".webp", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".eot",
+)
+_RESOURCE_ATTR_RE = re.compile(r"\b(src|href)\s*=\s*([\"'])(.*?)\2", re.IGNORECASE)
+_EXTERNAL_URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:", re.IGNORECASE)
+
+
+def append_cache_param(url: str, key: str, value: str) -> str:
+    """给 URL 追加查询参数；已有同名参数或片段时保持结构。"""
+    base, hash_mark, fragment = url.partition("#")
+    if "?" in base:
+        pairs = base.split("?", 1)[1].split("&")
+        if any(pair.split("=", 1)[0] == key for pair in pairs):
+            return url
+        base += "&" + key + "=" + value
+    else:
+        base += "?" + key + "=" + value
+    return base + ("#" + fragment if hash_mark else "")
+
+
+def add_cache_bust(html: str, ts: Optional[int] = None) -> str:
+    """给 HTML 中的本地静态资源引用追加 ?v=<启动时间戳>。
+
+    只处理 src/href 中指向 js/css/图片/字体等静态文件的本地路径，
+    外链、data:、锚点和页面跳转链接保持原样。
+    """
+    version = str(START_TS if ts is None else ts)
+
+    def replace(match: "re.Match[str]") -> str:
+        url = match.group(3)
+        stripped = url.strip()
+        if not stripped or stripped.startswith(("#", "//", "data:", "javascript:", "mailto:")):
+            return match.group(0)
+        if _EXTERNAL_URL_RE.match(stripped):
+            return match.group(0)
+        path = stripped.split("?", 1)[0].split("#", 1)[0]
+        if not path.lower().endswith(_CACHE_ASSET_EXTENSIONS):
+            return match.group(0)
+        return match.group(1) + "=" + match.group(2) + append_cache_param(
+            url, CACHE_BUST_PARAM, version
+        ) + match.group(2)
+
+    return _RESOURCE_ATTR_RE.sub(replace, html)
 
 
 def resolve_port(port: Optional[int] = None) -> int:
@@ -177,6 +239,15 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         ".xml", ".txt", ".md", ".mjs", ".cjs", ".vue",
     }
 
+    def send_error(
+        self,
+        code: int,
+        message: Optional[str] = None,
+        explain: Optional[str] = None,
+    ) -> None:
+        """状态行只接受 latin-1，中文文案先转义，避免二次异常。"""
+        super().send_error(code, safe_reason_phrase(message), explain)
+
     def guess_type(self, path) -> str:
         ctype = super().guess_type(path)
         if ctype and ctype.startswith("text/"):
@@ -198,8 +269,29 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def _serve_html_with_cache_bust(self) -> bool:
+        """直接输出 HTML，给静态资源引用注入启动时间戳并禁止缓存 HTML 本身。"""
+        path = self.translate_path(self.path)
+        if not (os.path.isfile(path) and path.lower().endswith(".html")):
+            return False
+        try:
+            with open(path, "rb") as fp:
+                html = fp.read().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            return False
+        body = add_cache_bust(html).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
     def do_GET(self) -> None:
         if self.handle_custom_route("GET"):
+            return
+        if self._serve_html_with_cache_bust():
             return
         super().do_GET()
 
@@ -270,9 +362,13 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json(result)
             else:
                 self.send_text(str(result))
+        except ConnectionError as e:
+            # 浏览器取消导航/刷新时会主动断开连接，这属于正常现象：
+            # 连接已断，不能再写错误响应，否则会二次抛错污染日志。
+            log.debug("客户端已断开连接: %s", e)
         except Exception as e:
-            log.error(f"路由处理错误: {e}")
-            self.send_error(500, f"Internal Server Error: {e}")
+            log.error("路由处理错误: %s", e)
+            self.send_error(500, "Internal Server Error")
         return True
 
     # ── 响应辅助 ──────────────────────────────

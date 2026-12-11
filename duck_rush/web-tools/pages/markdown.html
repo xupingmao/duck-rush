@@ -36,6 +36,7 @@
             <div class="md-panel-header">
                 <span>目录</span>
                 <button class="md-icon-btn" id="btnNewFile" type="button" title="新建 Markdown 文件">＋</button>
+                <button class="md-icon-btn" id="btnNewDir" type="button" title="新建文件夹">📁＋</button>
                 <button class="md-icon-btn" id="btnDirUp" type="button" title="上一级">↑</button>
                 <button class="md-icon-btn" id="btnDirRefresh" type="button" title="刷新">↻</button>
             </div>
@@ -64,6 +65,18 @@
             <div class="md-panel-header"><span>大纲</span></div>
             <nav class="md-outline" id="mdOutline">（暂无标题）</nav>
         </aside>
+    </div>
+
+    <!-- 页面内输入弹窗：不用 window.prompt，嵌入式预览/沙箱里也能正常输入 -->
+    <div class="md-modal" id="mdNameModal" hidden>
+        <div class="md-modal-box" role="dialog" aria-modal="true" aria-labelledby="mdNameModalTitle">
+            <div class="md-modal-title" id="mdNameModalTitle">名称</div>
+            <input type="text" class="md-modal-input" id="mdNameInput" autocomplete="off" spellcheck="false">
+            <div class="md-modal-actions">
+                <button class="md-btn" id="mdNameCancel" type="button">取消</button>
+                <button class="md-btn primary" id="mdNameOk" type="button">确定</button>
+            </div>
+        </div>
     </div>
 </div>
 

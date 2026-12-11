@@ -609,23 +609,63 @@
             }).catch(function (e) { setStatus(e.message, true); });
         }
 
+        // 页面内名称输入弹窗：window.prompt 在嵌入式预览 / 沙箱 iframe 中可能被直接屏蔽
+        var nameModal = $('mdNameModal');
+        var nameInput = $('mdNameInput');
+        var nameCallback = null;
+
+        function closeNameModal() {
+            nameModal.hidden = true;
+            nameCallback = null;
+        }
+
+        function confirmName() {
+            var value = nameInput.value.trim();
+            var callback = nameCallback;
+            closeNameModal();
+            if (callback && value) {
+                callback(value);
+            }
+        }
+
+        function askName(title, defaultValue, callback) {
+            $('mdNameModalTitle').textContent = title;
+            nameInput.value = defaultValue || '';
+            nameCallback = callback;
+            nameModal.hidden = false;
+            nameInput.focus();
+            nameInput.select();
+        }
+
         function createFile() {
-            var name = window.prompt('新文件名（需以 .md 结尾）', 'untitled.md');
-            if (!name) {
-                return;
-            }
-            if (!/\.md$/i.test(name)) {
-                name += '.md';
-            }
-            var path = state.dir ? state.dir + (/[\\/]$/.test(state.dir) ? '' : (/\\/.test(state.dir) ? '\\' : '/')) + name : name;
-            apiRequest('/api/md/save', null, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ path: path, content: '# ' + name.replace(/\.md$/i, '') + '\n', overwrite: false })
-            }).then(function (data) {
-                browse(state.dir);
-                openFile(data.path);
-            }).catch(function (e) { setStatus(e.message, true); });
+            askName('新建 Markdown 文件（需以 .md 结尾）', 'untitled.md', function (name) {
+                if (!/\.md$/i.test(name)) {
+                    name += '.md';
+                }
+                var path = state.dir ? state.dir + (/[\\/]$/.test(state.dir) ? '' : (/\\/.test(state.dir) ? '\\' : '/')) + name : name;
+                apiRequest('/api/md/save', null, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: path, content: '# ' + name.replace(/\.md$/i, '') + '\n', overwrite: false })
+                }).then(function (data) {
+                    browse(state.dir);
+                    openFile(data.path);
+                }).catch(function (e) { setStatus(e.message, true); });
+            });
+        }
+
+        function createDir() {
+            askName('新建文件夹', '新建文件夹', function (name) {
+                apiRequest('/api/md/mkdir', null, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: state.dir, name: name })
+                }).then(function () {
+                    // 只刷新左侧目录，保留当前打开的文件与视图模式
+                    browse(state.dir, true);
+                    setStatus('已创建文件夹 ' + name);
+                }).catch(function (e) { setStatus(e.message, true); });
+            });
         }
 
         function uploadFiles(files) {
@@ -763,6 +803,23 @@
             browse(state.dir.replace(/[\\/][^\\/]*$/, ''));
         });
         document.getElementById('btnNewFile').addEventListener('click', createFile);
+        document.getElementById('btnNewDir').addEventListener('click', createDir);
+        $('mdNameOk').addEventListener('click', confirmName);
+        $('mdNameCancel').addEventListener('click', closeNameModal);
+        $('mdNameInput').addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                confirmName();
+            } else if (event.key === 'Escape') {
+                event.preventDefault();
+                closeNameModal();
+            }
+        });
+        nameModal.addEventListener('click', function (event) {
+            if (event.target === nameModal) {
+                closeNameModal();
+            }
+        });
         document.getElementById('btnEdit').addEventListener('click', function () { setMode('edit'); });
         document.getElementById('btnPreview').addEventListener('click', function () { setMode('preview'); });
         // 预览里的相对 md 链接指向编辑器自身：拦截后在本页打开，避免新开标签或整页刷新

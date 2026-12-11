@@ -5,6 +5,7 @@ import os
 import sys
 import json
 import time
+import http.client
 import socket
 import unittest
 import tempfile
@@ -362,6 +363,98 @@ class TestHandleCustomRoute(unittest.TestCase):
         instance.command = "GET"
         result = DuckRequestHandler.handle_custom_route(instance, "GET")
         self.assertFalse(result)
+
+
+class TestServerErrorHandling(unittest.TestCase):
+    def setUp(self):
+        self._saved_routes = DuckRequestHandler.CUSTOM_ROUTES.copy()
+
+    def tearDown(self):
+        DuckRequestHandler.CUSTOM_ROUTES = self._saved_routes
+
+    def _instance(self):
+        instance = DuckRequestHandler.__new__(DuckRequestHandler)
+        instance.path = "/api/boom"
+        instance.headers = {}
+        instance.client_address = ("127.0.0.1", 14081)
+        instance.command = "GET"
+        return instance
+
+    def test_client_disconnect_is_ignored(self):
+        class Disconnect(BaseBizHandler):
+            def do_GET(self, request):
+                raise ConnectionAbortedError("client closed")
+
+        DuckRequestHandler.CUSTOM_ROUTES = {"/api/boom": Disconnect}
+        instance = self._instance()
+        with mock.patch.object(instance, "send_error") as send_error:
+            self.assertTrue(DuckRequestHandler.handle_custom_route(instance, "GET"))
+            send_error.assert_not_called()
+
+    def test_generic_error_uses_ascii_reason(self):
+        class Boom(BaseBizHandler):
+            def do_GET(self, request):
+                raise ValueError("中文错误")
+
+        DuckRequestHandler.CUSTOM_ROUTES = {"/api/boom": Boom}
+        instance = self._instance()
+        with mock.patch.object(instance, "send_error") as send_error:
+            DuckRequestHandler.handle_custom_route(instance, "GET")
+            send_error.assert_called_once_with(500, "Internal Server Error")
+
+    def test_safe_reason_phrase(self):
+        self.assertEqual(ds.safe_reason_phrase(None), "")
+        self.assertEqual(ds.safe_reason_phrase("Internal Server Error"), "Internal Server Error")
+        phrase = ds.safe_reason_phrase("连接被中止：中文")
+        self.assertTrue(all(ord(ch) < 256 for ch in phrase))
+
+
+class TestCacheBusting(unittest.TestCase):
+    def test_append_cache_param(self):
+        self.assertEqual(ds.append_cache_param("a.js", "v", "123"), "a.js?v=123")
+        self.assertEqual(ds.append_cache_param("a.js?x=1#top", "v", "123"), "a.js?x=1&v=123#top")
+        self.assertEqual(ds.append_cache_param("a.js?v=9", "v", "123"), "a.js?v=9")
+
+    def test_add_cache_bust(self):
+        html = (
+            '<link rel="stylesheet" href="../css/markdown.css">'
+            '<script src="../js/markdown.js?v=1"></script>'
+            '<img src="pic.png#frag">'
+            '<a href="https://example.com/a.js">x</a>'
+            '<a href="other.html">x</a>'
+        )
+        out = ds.add_cache_bust(html, 123)
+        self.assertIn('href="../css/markdown.css?v=123"', out)
+        self.assertIn('src="../js/markdown.js?v=1"', out)
+        self.assertIn('src="pic.png?v=123#frag"', out)
+        self.assertIn('href="https://example.com/a.js"', out)
+        self.assertIn('href="other.html"', out)
+
+    def test_html_response_injects_ts(self):
+        old_cwd = os.getcwd()
+        port = _free_port()
+        srv = DuckServer(port=port, host="127.0.0.1", directory=WEB_TOOLS_DIR)
+        try:
+            srv.start_in_thread()
+            for _ in range(50):
+                if srv.is_running:
+                    break
+                time.sleep(0.01)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request("GET", "/pages/markdown.html")
+                response = conn.getresponse()
+                body = response.read().decode("utf-8")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                self.assertIn("js/markdown.js?v=" + str(ds.START_TS), body)
+                self.assertIn("css/markdown.css?v=" + str(ds.START_TS), body)
+            finally:
+                conn.close()
+        finally:
+            if srv.is_running:
+                srv.stop()
+            os.chdir(old_cwd)
 
 
 if __name__ == "__main__":
