@@ -5,4 +5,5 @@ xlrd
 textual
 prompt_toolkit
 pypinyin
+lupa
 

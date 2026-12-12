@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""运行脚本工具的后端接口（仅依赖标准库）。
+"""运行脚本工具的后端接口（Lua 执行依赖 lupa，其余仅用标准库）。
 
 脚本默认保存在 duck-rush 的用户级存储目录：
     ~/.duck-rush/data/scripts/{lang}/
 
 提供：
 - 脚本文件列表 / 读取 / 保存 / 删除
-- JavaScript（Node）、Python（当前解释器）脚本执行
+- JavaScript（浏览器原生执行；本模块保留 Node 兼容接口）、Python（服务端当前解释器）、
+  Lua（服务端 lupa / Lua 5.4）脚本执行
 - 统一的有序输出协议：print() 与 print_html() 分别以 TEXT_MARKER / HTML_MARKER
   标记的单行 JSON 写入 stdout，按先后顺序解析成 parts 列表。前端统一以 HTML
   渲染：text 片段转义后显示，html 片段原样插入，不再区分文本/HTML 两个视图。
 
-Lua 由前端的 fengari-web 在浏览器内执行，因此本模块不提供 Lua 执行接口。
+Lua 在服务端由 lupa 内嵌执行，通过注入的 __duck_emit 回调直接收集有序输出；
+前端 JavaScript 在浏览器内执行并直接构造 parts，无需 Node.js。
 
 安全约束：脚本可执行任意代码，所有接口仅允许本机访问。
 """
@@ -237,6 +239,79 @@ def print_html(html):
     return prelude + "\n" + code
 
 
+def _load_lua_runtime() -> Any:
+    """延迟导入 lupa，避免未安装时影响其他语言。"""
+    try:
+        import importlib
+        module = importlib.import_module("lupa")
+    except ImportError as e:
+        raise ValueError(
+            "未安装 lupa 库，无法运行 Lua 脚本（请执行 pip install lupa）"
+        ) from e
+    return getattr(module, "LuaRuntime")
+
+
+def build_lua_source(code: str, timeout: int) -> str:
+    """构造 Lua 执行源码：注入 print / print_html 与基于 os.clock 的超时钩子。"""
+    prelude = """
+local __duck_deadline = os.clock() + %d
+debug.sethook(function()
+    if os.clock() > __duck_deadline then
+        error('Lua execution timeout (%d seconds)')
+    end
+end, '', 1000)
+
+-- 禁用文件、进程与 Python 互操作；保留 os.time/os.date/os.clock 等只读能力
+os.execute = nil
+os.remove = nil
+os.rename = nil
+os.exit = nil
+os.getenv = nil
+io = nil
+python = nil
+debug = nil
+
+function print(...)
+    local n = select('#', ...)
+    local values = {}
+    for i = 1, n do
+        values[i] = tostring((select(i, ...)))
+    end
+    __duck_emit('text', table.concat(values, '\\t'))
+end
+
+function print_html(html)
+    __duck_emit('html', tostring(html))
+end
+""".strip() % (timeout, timeout)
+    return prelude + "\n" + code
+
+
+def run_lua_script(code: str, input_text: str, timeout: int) -> Dict[str, Any]:
+    """用 lupa 在服务端执行 Lua，返回与其他语言一致的有序输出片段。"""
+    if len(code) > MAX_CODE_LENGTH:
+        raise ValueError("代码过长（上限 %d 字节）" % MAX_CODE_LENGTH)
+    if len(input_text) > MAX_INPUT_LENGTH:
+        raise ValueError("输入过长（上限 %d 字节）" % MAX_INPUT_LENGTH)
+
+    lua_runtime_cls = _load_lua_runtime()
+    parts: List[Dict[str, str]] = []
+
+    def emit(kind: Any, content: Any) -> None:
+        parts.append({"type": str(kind), "content": str(content)})
+
+    lua = lua_runtime_cls()
+    lua.globals()["__duck_emit"] = emit
+    lua.globals()["input"] = input_text
+    returncode = 0
+    try:
+        lua.execute(build_lua_source(code, timeout))
+    except Exception as e:
+        returncode = 1
+        parts.append({"type": "text", "content": "[error] " + str(e)})
+    return {"parts": parts, "returncode": returncode}
+
+
 def parse_process_output(stdout: bytes, stderr: bytes, returncode: int) -> Dict[str, Any]:
     """把 stdout/stderr 按输出顺序解析成有序片段列表。
 
@@ -321,7 +396,7 @@ def _resolve_node() -> Optional[str]:
 
 
 def run_script(lang: Any, code: Any, input_text: Any = "", timeout: Any = None) -> Dict[str, Any]:
-    """执行脚本并返回有序输出片段 parts。Lua 由前端执行，这里只返回提示。"""
+    """执行脚本并返回有序输出片段 parts。"""
     normalized = normalize_lang(lang)
     source = str(code or "")
     text_input = str(input_text or "")
@@ -329,14 +404,13 @@ def run_script(lang: Any, code: Any, input_text: Any = "", timeout: Any = None) 
     seconds = DEFAULT_TIMEOUT if timeout is None else int(timeout)
     seconds = max(1, min(seconds, MAX_TIMEOUT))
 
-    if normalized == "lua":
-        raise ValueError("Lua 脚本在浏览器中运行，无需调用后端执行接口")
-
     if not source.strip():
         raise ValueError("代码不能为空")
 
     started = time.time()
-    if normalized == "js":
+    if normalized == "lua":
+        result = run_lua_script(source, text_input, seconds)
+    elif normalized == "js":
         node = _resolve_node()
         if not node:
             raise ValueError("未找到 Node.js，无法运行 JavaScript 脚本")
@@ -359,14 +433,27 @@ def get_runtime(lang: Any) -> Dict[str, Any]:
     """返回语言运行环境的可用状态。"""
     normalized = normalize_lang(lang)
     if normalized == "lua":
-        return {"lang": normalized, "engine": "fengari-web", "available": True}
-    if normalized == "js":
-        node = _resolve_node()
+        try:
+            import importlib
+            module = importlib.import_module("lupa")
+            version = getattr(module, "__version__", "unknown")
+            detail = "lupa %s / Lua 5.4（服务端执行）" % version
+            available = True
+        except ImportError:
+            detail = "未安装 lupa，请执行 pip install lupa"
+            available = False
         return {
             "lang": normalized,
-            "engine": "node",
-            "available": bool(node),
-            "detail": node or "未找到 node，请确认已安装 Node.js 并加入 PATH",
+            "engine": "lupa",
+            "available": available,
+            "detail": detail,
+        }
+    if normalized == "js":
+        return {
+            "lang": normalized,
+            "engine": "browser",
+            "available": True,
+            "detail": "使用浏览器内置 JavaScript 引擎执行",
         }
     return {
         "lang": normalized,
@@ -470,7 +557,7 @@ class ScriptsSaveHandler(_ScriptsBase):
 
 
 class ScriptsRunHandler(_ScriptsBase):
-    """POST /api/scripts/run — 执行 JavaScript 或 Python 脚本。"""
+    """POST /api/scripts/run — 执行 Python 或 Lua 脚本（JS 兼容接口）。"""
 
     def do_POST(self, request: Any) -> Dict[str, Any]:
         denied = self._check_client()

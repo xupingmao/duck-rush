@@ -99,7 +99,7 @@ const menuConfig = [
                 id: 'run-js',
                 name: 'JavaScript',
                 url: 'pages/scripts/scripts.html?lang=js',
-                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，JavaScript 由 Node.js 执行。"
+                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，JavaScript 由浏览器原生执行。"
             },
             {
                 id: 'run-python',
@@ -111,7 +111,7 @@ const menuConfig = [
                 id: 'run-lua',
                 name: 'Lua',
                 url: 'pages/scripts/scripts.html?lang=lua',
-                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，Lua 由浏览器内的 Fengari 执行。"
+                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，Lua 由服务端 lupa 引擎执行。"
             }
         ]
     },

@@ -43,29 +43,6 @@
         }
     };
 
-    var FENGARI_URL = "../../lib/fengari-web/0.1.4/fengari-web.js";
-    var LUA_PRELUDE = [
-        "__duck_parts = {};",
-        "local function json_escape(s)",
-        "  s = tostring(s)",
-        "  s = string.gsub(s, '\\\\', '\\\\\\\\')",
-        "  s = string.gsub(s, '\\\"', '\\\\\\\"')",
-        "  s = string.gsub(s, '\\n', '\\\\n')",
-        "  s = string.gsub(s, '\\r', '\\\\r')",
-        "  s = string.gsub(s, '\\t', '\\\\t')",
-        "  return '\\\"' .. s .. '\\\"'",
-        "end",
-        "function print(...)",
-        "  local n = select('#', ...)",
-        "  local vals = {}",
-        "  for i = 1, n do vals[i] = tostring((select(i, ...))) end",
-        "  table.insert(__duck_parts, '{\\\"type\\\":\\\"text\\\",\\\"content\\\":' .. json_escape(table.concat(vals, '\\t')) .. '}')",
-        "end",
-        "function print_html(html)",
-        "  table.insert(__duck_parts, '{\\\"type\\\":\\\"html\\\",\\\"content\\\":' .. json_escape(tostring(html)) .. '}')",
-        "end"
-    ].join("\n");
-
     var params = new URLSearchParams(window.location.search);
     var lang = String(params.get("lang") || "js").toLowerCase();
     if (!LANGS[lang]) {
@@ -101,7 +78,6 @@
 
     var editor = null;
     var currentFile = null;
-    var fengariPromise = null;
     var nameModalCallback = null;
     var draftTimer = null;
     var files = [];
@@ -199,7 +175,11 @@
         draftTimer = setTimeout(function () {
             var key = currentFile ? "draft:" + currentFile : "draft:__scratch__";
             setLocal(key, editor.getValue());
-            setStatus("草稿已自动保存到浏览器");
+            var status = dom.status.textContent || "";
+            if (status.indexOf("运行中") !== 0 && status.indexOf("执行完成") !== 0
+                && status.indexOf("执行出错") !== 0) {
+                setStatus("草稿已自动保存到浏览器");
+            }
         }, 400);
     }
 
@@ -528,62 +508,55 @@
 
     function renderResult(result, isError) {
         var parts;
-        if (isError) {
+        if (result && Array.isArray(result.parts)) {
+            parts = result.parts;
+        } else if (isError) {
             parts = [{ type: "text", content: "错误: " + (result && result.message ? result.message : String(result)) }];
         } else {
-            parts = result && Array.isArray(result.parts) ? result.parts : [];
+            parts = [];
         }
         dom.output.srcdoc = buildOutputDocument(parts);
     }
 
-    function ensureFengari() {
-        if (window.fengari && window.fengari.load) {
-            return Promise.resolve(window.fengari);
+    function formatJsValue(value) {
+        if (value === null) {
+            return "null";
         }
-        if (!fengariPromise) {
-            fengariPromise = new Promise(function (resolve, reject) {
-                var script = document.createElement("script");
-                script.src = FENGARI_URL;
-                script.onload = function () {
-                    if (window.fengari && window.fengari.load) {
-                        resolve(window.fengari);
-                    } else {
-                        reject(new Error("Fengari 加载失败"));
-                    }
-                };
-                script.onerror = function () {
-                    reject(new Error("无法加载 " + FENGARI_URL));
-                };
-                document.head.appendChild(script);
-            });
+        if (typeof value === "string") {
+            return value;
         }
-        return fengariPromise;
+        if (typeof value === "object") {
+            try {
+                return JSON.stringify(value, null, 2);
+            } catch (e) {
+                return String(value);
+            }
+        }
+        return String(value);
     }
 
-    function runLua(code, inputText) {
-        var fengari = window.fengari;
-        var started = Date.now();
-        fengari.load(LUA_PRELUDE)();
-        fengari.lua.lua_pushliteral(fengari.L, String(inputText || ""));
-        fengari.lua.lua_setglobal(fengari.L, fengari.to_luastring("input"));
-        fengari.load(code)();
-        var raw = String(fengari.load("return table.concat(__duck_parts, '\\n')")() || "");
+    function runBrowserJs(code, inputText) {
         var parts = [];
-        raw.split(/\r?\n/).forEach(function (line) {
-            if (!line) {
-                return;
-            }
-            try {
-                var part = JSON.parse(line);
-                if (part && (part.type === "text" || part.type === "html")) {
-                    parts.push(part);
-                }
-            } catch (e) {}
-        });
+        var started = Date.now();
+        var input;
+        try {
+            input = JSON.parse(inputText || "null");
+        } catch (e) {
+            input = inputText || "";
+        }
+        function print() {
+            var args = Array.prototype.slice.call(arguments);
+            parts.push({ type: "text", content: args.map(formatJsValue).join(" ") });
+        }
+        function print_html(html) {
+            parts.push({ type: "html", content: String(html) });
+        }
+        var runner = new Function("input", "print", "print_html", code);
+        runner(input, print, print_html);
         return {
             parts: parts,
             returncode: 0,
-            lang: "lua",
+            lang: "js",
             duration_ms: Date.now() - started
         };
     }
@@ -600,13 +573,15 @@
         var started = Date.now();
 
         var task;
-        if (lang === "lua") {
-            task = ensureFengari().then(function () {
-                return runLua(code, inputText);
+        if (lang === "js") {
+            task = Promise.resolve().then(function () {
+                return runBrowserJs(code, inputText);
             });
         } else {
             if (!isHttp) {
-                task = Promise.reject(new Error("JavaScript / Python 运行需要以 --http 模式启动工具中心"));
+                task = Promise.reject(
+                    new Error("Python / Lua 运行需要以 HTTP 模式启动工具中心")
+                );
             } else {
                 task = postJson("/api/scripts/run", {
                     lang: lang,
@@ -617,9 +592,10 @@
         }
 
         task.then(function (result) {
-            renderResult(result, false);
+            var failed = !!result && typeof result.returncode === "number" && result.returncode !== 0;
+            renderResult(result, failed);
             var elapsed = result && result.duration_ms ? result.duration_ms : (Date.now() - started);
-            setStatus("执行完成 · " + elapsed + " ms");
+            setStatus((failed ? "执行出错" : "执行完成") + " · " + elapsed + " ms");
         }).catch(function (error) {
             renderResult({ message: error.message }, true);
             setStatus("执行出错");

@@ -23,6 +23,16 @@ from server import duck_server as ds
 from server import scripts_api as api
 
 
+def has_lupa() -> bool:
+    """检测 lupa 是否可用（未安装时跳过 Lua 相关测试）。"""
+    try:
+        import importlib
+        importlib.import_module("lupa")
+        return True
+    except ImportError:
+        return False
+
+
 def make_request(query: Dict[str, str], body: Any = None, host: str = "127.0.0.1") -> Any:
     """构造处理器需要的简化请求对象。"""
     raw = b"" if body is None else json.dumps(body).encode("utf-8")
@@ -208,9 +218,31 @@ class RunScriptTest(unittest.TestCase):
             {"type": "text", "content": "hello duck"},
         ])
 
-    def test_lua_uses_browser(self) -> None:
-        with self.assertRaises(ValueError):
-            api.run_script("lua", "print(1)")
+    @unittest.skipUnless(has_lupa(), "lupa 未安装")
+    def test_lua_output_parts_in_order(self) -> None:
+        result = api.run_script(
+            "lua",
+            "print('A', '中文'); print_html('<b>B</b>'); print('C', input)",
+            "duck",
+        )
+        self.assertEqual(result["returncode"], 0)
+        self.assertEqual(result["parts"], [
+            {"type": "text", "content": "A\t中文"},
+            {"type": "html", "content": "<b>B</b>"},
+            {"type": "text", "content": "C\tduck"},
+        ])
+        self.assertEqual(result["lang"], "lua")
+
+    @unittest.skipUnless(has_lupa(), "lupa 未安装")
+    def test_lua_error_and_sandbox(self) -> None:
+        result = api.run_script("lua", "error('boom')")
+        self.assertEqual(result["returncode"], 1)
+        self.assertTrue(result["parts"][0]["content"].startswith("[error] "))
+
+        sandbox = api.run_script("lua", "print(type(os.execute), type(io), type(python))")
+        self.assertEqual(sandbox["parts"], [
+            {"type": "text", "content": "nil\tnil\tnil"}
+        ])
 
     def test_run_handler(self) -> None:
         handler_cls = api.HANDLERS["/api/scripts/run"]
@@ -222,6 +254,21 @@ class RunScriptTest(unittest.TestCase):
         self.assertEqual(result["data"]["parts"], [
             {"type": "text", "content": "from-handler\n"}
         ])
+
+
+class RuntimeInfoTest(unittest.TestCase):
+    def test_runtime_engines(self) -> None:
+        js = api.get_runtime("js")
+        self.assertEqual(js["engine"], "browser")
+        self.assertTrue(js["available"])
+
+        py = api.get_runtime("py")
+        self.assertEqual(py["engine"], "python")
+        self.assertTrue(py["available"])
+
+        lua = api.get_runtime("lua")
+        self.assertEqual(lua["engine"], "lupa")
+        self.assertEqual(lua["available"], has_lupa())
 
 
 class RouteRegistrationTest(unittest.TestCase):
