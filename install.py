@@ -146,7 +146,7 @@ def ensure_venv() -> str:
 
 
 class InstallConfig:
-    code_ext_set = set([".py", ".sh", ".bat", ".cmd"])
+    code_ext_set = set([".py", ".sh", ".command", ".bat", ".cmd"])
     
     # 跳过的文件
     skip_file_set = set(["__init__.py"])
@@ -341,7 +341,7 @@ def generate_command_desc(python: str, extra_roots: Optional[List[str]] = None) 
             name = cmd["name"]
             ext = cmd["extension"]
             fpath = cmd["path"]
-            if ext not in (".py", ".sh", ".bat", ".cmd"):
+            if ext not in InstallConfig.code_ext_set:
                 continue
             if ext in (".bat", ".cmd") and os.name != "nt":
                 continue
@@ -351,6 +351,8 @@ def generate_command_desc(python: str, extra_roots: Optional[List[str]] = None) 
                 if ext == ".py":
                     cmdline = [python, fpath, "-h"]
                 elif ext in (".bat", ".cmd"):
+                    if os.name != "nt":
+                        continue
                     cmdline = ["cmd", "/c", fpath, "-h"]
                 else:
                     cmdline = ["bash", fpath, "-h"]
@@ -416,7 +418,7 @@ def build_windows_start_code(fpath: str, ext: str, python: str) -> str:
     if ext == ".py":
         return BAT_SCRIPT_TEMPLATE.format(
             python=python, fpath=escaped, duck_rush_dir=DIR_PATH)
-    if ext == ".sh":
+    if ext in (".sh", ".command"):
         return SH_SCRIPT_TEMPLATE.format(fpath=escaped)
     if ext in (".bat", ".cmd"):
         return CMD_SCRIPT_TEMPLATE.format(fpath=escaped)
@@ -635,8 +637,9 @@ def build_unix_start_code(fpath: str, ext: str, python: str) -> str:
         # 同 Windows 包装脚本: 保证 import duck_utils 优先命中仓库源码。
         pythonpath = "export PYTHONPATH='%s'${PYTHONPATH:+:$PYTHONPATH}\n" % DIR_PATH
         return pythonpath + f"{python} %r \"$@\"\necho" % fpath
-    if ext == ".sh":
-        return "sh %r \"$@\"\necho" % fpath
+    if ext in (".sh", ".command"):
+        # 与 duck.py 直接执行及简介采集保持一致, 统一用 bash 执行 shell 脚本
+        return "bash %r \"$@\"\necho" % fpath
     return ""
 
 

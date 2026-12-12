@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""duck add 对 .sh/.bat/.cmd 脚本的注册、移除与启动器生成测试。
+"""duck add 对 .sh/.command/.bat/.cmd 脚本的注册、移除与启动器生成测试。
 
 运行: python tests/python/test_duck_add_scripts.py
 """
@@ -52,6 +52,12 @@ class FakeMeta:
         self.external_src_dirs.remove(d)
         return True
 
+    def remove_external_tool(self, p: str) -> bool:
+        if p not in self.external_tools:
+            return False
+        self.external_tools.remove(p)
+        return True
+
     def save(self) -> None:
         self.saved += 1
 
@@ -67,49 +73,74 @@ class DuckAddScriptTest(unittest.TestCase):
         os.makedirs(self.src_dir)
         self.bat = os.path.join(self.src_dir, "my-tool.bat")
         self.sh = os.path.join(self.src_dir, "my-sh.sh")
+        self.command = os.path.join(self.src_dir, "my-mac.command")
         with open(self.bat, "w") as fp:
             fp.write("@echo off\necho hi\n")
         with open(self.sh, "w") as fp:
+            fp.write("#!/bin/bash\necho hi\n")
+        with open(self.command, "w") as fp:
             fp.write("#!/bin/bash\necho hi\n")
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def _add(self, paths, platform="nt"):
-        """在隔离的 HOME/元数据和无副作用的 os.system 下调用 duck add。"""
+        """在隔离的 HOME/元数据、无副作用的子进程调用下执行 duck add。"""
         meta = FakeMeta()
         with patch.object(duck_mod.InstallMeta, "load", return_value=meta), \
                 patch.object(duck_mod, "get_duck_rush_home", return_value=self.home), \
                 patch.object(duck_mod.os, "name", platform), \
-                patch.object(duck_mod.os, "system", return_value=0) as sys_call, \
+                patch.object(duck_mod.subprocess, "run") as run, \
                 contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
+            run.return_value.returncode = 0
             # 全部脚本被跳过时函数以退出码 1 结束, 属于预期行为
             try:
                 duck_mod.add_tool_func(argparse.Namespace(args=list(paths)))
             except SystemExit:
                 pass
-        return meta, sys_call
+        return meta, run
 
-    def test_add_bat_and_sh_copies_and_registers(self) -> None:
-        meta, sys_call = self._add([self.bat, self.sh])
+    def test_add_bat_and_sh_register_original_paths_without_copy(self) -> None:
+        meta, run = self._add([self.bat, self.sh])
         ext_dir = os.path.join(self.home, "external-tools")
-        self.assertTrue(os.path.isfile(os.path.join(ext_dir, "my-tool.bat")))
-        self.assertTrue(os.path.isfile(os.path.join(ext_dir, "my-sh.sh")))
-        self.assertIn(ext_dir, meta.external_src_dirs)
-        # 仅生成这两个命令的包装脚本
-        cmdline = sys_call.call_args[0][0]
+        # 不再复制脚本, 也不再登记 external-tools 源码目录
+        self.assertEqual(meta.external_src_dirs, [])
+        self.assertEqual(
+            sorted(os.path.abspath(p) for p in meta.external_tools),
+            sorted([os.path.abspath(self.bat), os.path.abspath(self.sh)]),
+        )
+        self.assertFalse(os.path.exists(os.path.join(ext_dir, "my-tool.bat")))
+        self.assertFalse(os.path.exists(os.path.join(ext_dir, "my-sh.sh")))
+        # 仅安装这两个命令的包装脚本
+        cmdline = run.call_args[0][0]
+        self.assertIn("install.py", cmdline[1])
         self.assertIn("my-tool", cmdline)
         self.assertIn("my-sh", cmdline)
 
-    def test_add_bat_skipped_on_unix(self) -> None:
-        meta, sys_call = self._add([self.bat], platform="posix")
-        ext_dir = os.path.join(self.home, "external-tools")
-        self.assertFalse(os.path.exists(os.path.join(ext_dir, "my-tool.bat")))
-        self.assertEqual(meta.external_src_dirs, [])
-        sys_call.assert_not_called()
+    def test_add_command_script_registered_as_shell(self) -> None:
+        meta, run = self._add([self.command])
+        self.assertIn(os.path.abspath(self.command), meta.external_tools)
+        self.assertIn("my-mac", run.call_args[0][0])
 
-    def test_rm_removes_bat_copy(self) -> None:
+    def test_add_bat_skipped_on_unix(self) -> None:
+        meta, run = self._add([self.bat], platform="posix")
+        self.assertEqual(meta.external_tools, [])
+        run.assert_not_called()
+
+    def test_rm_removes_registration_for_no_copy_script(self) -> None:
+        meta = FakeMeta()
+        meta.external_tools.append(self.bat)
+        with patch.object(duck_mod.InstallMeta, "load", return_value=meta), \
+                patch.object(duck_mod, "get_duck_rush_home", return_value=self.home), \
+                patch.object(duck_mod, "_run_full_install") as reinstall, \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            duck_mod.rm_tool_func(argparse.Namespace(args=["my-tool"]))
+        self.assertEqual(meta.external_tools, [])
+        reinstall.assert_called_once()
+
+    def test_rm_removes_legacy_bat_copy(self) -> None:
         ext_dir = os.path.join(self.home, "external-tools")
         os.makedirs(ext_dir)
         copied = os.path.join(ext_dir, "my-tool.bat")
@@ -145,9 +176,11 @@ class WindowsWrapperTest(unittest.TestCase):
         escaped = fpath.replace("\\", "\\\\")
         bat = install_mod.build_windows_start_code(fpath, ".bat", "python.exe")
         sh = install_mod.build_windows_start_code(fpath, ".sh", "python.exe")
+        command = install_mod.build_windows_start_code(fpath, ".command", "python.exe")
         py = install_mod.build_windows_start_code(fpath, ".py", "python.exe")
         self.assertIn('call "%s" %%*' % escaped, bat)
         self.assertIn('bash "%s" %%*' % escaped, sh)
+        self.assertIn('bash "%s" %%*' % escaped, command)
         self.assertIn('"python.exe" "%s" %%*' % escaped, py)
         self.assertIn("set \"PYTHONPATH=%s;%%PYTHONPATH%%\"" % PROJECT_ROOT, py)
         self.assertEqual(install_mod.build_windows_start_code(fpath, ".md", "python.exe"), "")
@@ -157,6 +190,9 @@ class WindowsWrapperTest(unittest.TestCase):
         self.assertIn("export PYTHONPATH=", code)
         self.assertIn(PROJECT_ROOT, code)
         self.assertIn("python3", code)
+        self.assertIn("bash 'tool.command'", install_mod.build_unix_start_code(
+            "tool.command", ".command", "python3"))
+        self.assertEqual(install_mod.build_unix_start_code("tool.bat", ".bat", "python3"), "")
         self.assertEqual(install_mod.build_unix_start_code("tool.md", ".md", "python3"), "")
 
     def test_create_file_generates_bat_wrapper(self) -> None:

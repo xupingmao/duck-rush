@@ -117,7 +117,8 @@ class InstallMeta:
         """追加用 `duck add` 单独添加的脚本原始绝对路径 (去重)。
 
         与 external_src_dirs(整目录)不同, 这里记录的是单个文件, 且不复制文件,
-        仅记录其原始路径以便生成指向它的启动器。返回是否新增; 已存在返回 False。
+        仅记录其原始路径以便生成指向它的启动器。支持 .py/.sh/.command/.bat/.cmd,
+        由 install.py 按扩展名与平台决定启动方式。返回是否新增; 已存在返回 False。
         """
         p = os.path.abspath(os.path.expanduser(p))
         if p in self.external_tools:
@@ -129,8 +130,8 @@ class InstallMeta:
         """按绝对路径移除用 `duck add` 单独添加的脚本原始路径 (精确匹配)。
 
         返回是否真的发生了移除; 未登记则返回 False。注意: 该方法只移除名单中的
-        登记项, 不会删除脚本原始文件(位于仓库/用户自己的目录)。复制到 external-tools
-        的 .sh 副本由其它的清理逻辑处理。调用方应自行处理移除后的重新安装。
+        登记项, 不会删除脚本原始文件(位于仓库/用户自己的目录)。旧版本复制到
+        external-tools 的脚本副本由其它的清理逻辑处理。调用方应自行处理移除后的重新安装。
         """
         p = os.path.abspath(os.path.expanduser(p))
         if p not in self.external_tools:
