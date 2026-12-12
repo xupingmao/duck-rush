@@ -62,6 +62,17 @@ class TestPattern(unittest.TestCase):
         self.assertTrue(pattern.startswith(r"\b(?:void|int|"))
         self.assertIn(r"\bfoo\b", pattern)
 
+    def test_build_pattern_list_all(self) -> None:
+        m = load_mod()
+        self.assertEqual(m.build_pattern(None, list_all=True), r"\bfunc\b.+\b\w+\b")
+        self.assertEqual(m.build_pattern(None, "python", list_all=True), r"\bdef\b\s+\b\w+\b")
+        self.assertEqual(m.build_pattern(None, "rust", list_all=True), r"\bfn\b\s+\b\w+\b")
+
+    def test_list_all_ignores_func_name(self) -> None:
+        m = load_mod()
+        self.assertEqual(m.build_pattern("anything", list_all=True),
+                         m.build_pattern(None, list_all=True))
+
 
 class TestFindRg(unittest.TestCase):
     def test_explicit_path(self) -> None:
@@ -204,6 +215,26 @@ class TestMain(unittest.TestCase):
         cmd = run_mock.call_args.args[0]
         self.assertEqual(cmd[cmd.index("-e") + 1], r"\bdef\b\s+\bFoo\b")
 
+    def test_list_all_uses_wildcard_pattern_and_path(self) -> None:
+        m = load_mod()
+        proc: subprocess.CompletedProcess[List[str]] = subprocess.CompletedProcess(args=["rg"], returncode=0)
+        with mock.patch.object(m, "find_rg", return_value="/fake/rg"), \
+                mock.patch.object(m.subprocess, "run", return_value=proc) as run_mock:
+            code = m.main(["--all", "--lang", "python", "src"])
+        self.assertEqual(code, 0)
+        cmd = run_mock.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("-e") + 1], r"\bdef\b\s+\b\w+\b")
+        self.assertEqual(cmd[-1], "src")
+
+    def test_missing_func_name_without_all_rejected(self) -> None:
+        m = load_mod()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                m.main(["--lang", "python"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("func_name", stderr.getvalue())
+
     def test_unsupported_lang(self) -> None:
         m = load_mod()
         stderr = io.StringIO()
@@ -249,6 +280,7 @@ class TestCLI(unittest.TestCase):
         self.assertIn("python", proc.stdout)
         self.assertIn("-A", proc.stdout)
         self.assertIn("-B", proc.stdout)
+        self.assertIn("--all", proc.stdout)
         self.assertIn("--include-minified", proc.stdout)
         self.assertEqual(proc.stderr, "")
 
@@ -296,6 +328,30 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("async def handle_request", proc.stdout)
             self.assertNotIn("def helper", proc.stdout)
+
+    def test_real_rg_list_all(self) -> None:
+        m = load_mod()
+        rg: Optional[str] = m.find_rg()
+        if rg is None:
+            self.skipTest("本机未找到 rg")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "main.go")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write(
+                    "package main\n"
+                    "func HandleRequest(x int) int {\n"
+                    "    return x\n"
+                    "}\n"
+                    "func (s *Server) Serve() {}\n"
+                    "func helper() {}\n")
+            proc = run_cli(["--all", path, "--rg", rg])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("func HandleRequest", proc.stdout)
+            self.assertIn("func (s *Server) Serve", proc.stdout)
+            self.assertIn("func helper", proc.stdout)
+
+            miss = run_cli(["--all", tmp, "--rg", rg, "--lang", "python"])
+            self.assertEqual(miss.returncode, 1, miss.stderr)
 
     def test_real_rg_skips_minified(self) -> None:
         m = load_mod()

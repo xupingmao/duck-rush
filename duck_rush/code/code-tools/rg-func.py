@@ -14,6 +14,7 @@ Go 用 func + .+, Python 用 def + \\s+, JavaScript 用 function + .+ 等。
     rg-func HandleRequest -A 20 -B 5 .
     rg-func foo --lang python src/
     rg-func NewServer -C 3 -g '*.go' src/
+    rg-func --all --lang go src/               # 列出该语言的所有函数定义
     rg-func Serve --include-minified dist/     # 连压缩文件一起搜
 """
 
@@ -103,11 +104,21 @@ def resolve_lang(lang: Optional[str]) -> str:
     return LANG_ALIASES.get(name, name)
 
 
-def build_pattern(func_name: str, lang: Optional[str] = None) -> str:
-    """构造 \\b{关键字}\\b{间隔}\\b{func_name}\\b, 函数名中的正则元字符按字面处理。"""
+# 标识符通配: 列出所有函数定义时匹配任意函数名(rg 的 \w 默认 Unicode-aware)
+IDENT_PATTERN = r"\w+"
+
+
+def build_pattern(func_name: Optional[str], lang: Optional[str] = None,
+                  list_all: bool = False) -> str:
+    """构造 \\b{关键字}\\b{间隔}\\b{func_name}\\b。
+
+    func_name 中的正则元字符按字面处理; list_all 时用标识符通配替代函数名,
+    匹配该语言下所有函数定义。
+    """
     name = resolve_lang(lang)
     keyword, gap = LANG_RULES[name]
-    return r"\b" + keyword + r"\b" + gap + r"\b" + re.escape(func_name) + r"\b"
+    ident = IDENT_PATTERN if list_all else re.escape(func_name or "")
+    return r"\b" + keyword + r"\b" + gap + r"\b" + ident + r"\b"
 
 
 def find_rg(explicit: Optional[str] = None) -> Optional[str]:
@@ -263,6 +274,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "搜索正则: \\b{关键字}\\b{间隔}\\b<函数名>\\b (函数名按字面匹配)。\n"
+            "--all 列出该语言所有函数定义(函数名部分用 \\w+ 通配, 不需要 func_name)。\n"
             "间隔按语言适配: 大多数语言是 \\s+; go 的方法接收者、js 的 *、lua 的冒号方法等\n"
             "用 .+; C/Java 等没有函数关键字的语言用常见类型/修饰符词作关键字。\n"
             "支持语言(默认 go): " + ", ".join(sorted(LANG_RULES)) + "\n"
@@ -272,15 +284,20 @@ def build_parser() -> argparse.ArgumentParser:
             "示例:\n"
             "  rg-func HandleRequest -A 20 -B 5 .   # 显示命中行前后各若干行\n"
             "  rg-func foo --lang python src/       # def foo\n"
+            "  rg-func --all --lang go src/         # 列出 src 下所有 go 函数定义\n"
+            "  rg-func --all --lang python -l .     # 只列出含函数定义的文件\n"
             "  rg-func NewServer -C 3 -g '*.go' src/\n"
             "  rg-func Serve --rg /path/to/rg       # 显式指定 rg 可执行文件\n"
             "  rg-func Serve --include-minified dist/  # 连压缩文件一起搜\n\n"
             "退出码与 rg 一致: 0=有命中, 1=无命中, 2=错误。\n"
         ),
     )
-    parser.add_argument("func_name", help="要搜索的函数名(按字面匹配)")
+    parser.add_argument("func_name", nargs="?", default=None,
+                        help="要搜索的函数名(按字面匹配); 与 --all 互斥")
     parser.add_argument("--lang", default=None, metavar="LANG",
                         help="函数定义语言(默认 go): " + ", ".join(sorted(LANG_RULES)))
+    parser.add_argument("--all", dest="list_all", action="store_true",
+                        help="列出所有函数定义(匹配任意函数名, 不需要 func_name)")
     parser.add_argument("paths", nargs="*", default=None,
                         help="搜索的文件或目录(默认当前目录 '.')")
     parser.add_argument("-A", "--after-context", type=int, default=None, metavar="N",
@@ -331,8 +348,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("不支持的语言 '%s'; 支持: %s"
                      % (args.lang, ", ".join(sorted(set(LANG_RULES) | set(LANG_ALIASES)))))
 
+    if args.list_all:
+        pattern = build_pattern(None, lang, list_all=True)
+        # --all 下用户常把路径写在第一个位置(被 func_name 接收), 一并纳入搜索路径
+        search_paths = ([args.func_name] if args.func_name else []) + (args.paths or [])
+    else:
+        if not args.func_name:
+            parser.error("必须提供 func_name, 或使用 --all 列出所有函数定义")
+        pattern = build_pattern(args.func_name, lang)
+        search_paths = args.paths or []
+    if not search_paths:
+        search_paths = ["."]
+
     ensure_utf8_output()
-    pattern = build_pattern(args.func_name, lang)
     rg = find_rg(args.rg)
     if rg is None:
         sys.stderr.write(
@@ -351,7 +379,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         globs=args.glob or [],
     )
 
-    search_paths = args.paths or ["."]
     if not args.include_minified:
         kept, dropped = filter_minified_files(rg, search_paths, opts)
         if dropped:
