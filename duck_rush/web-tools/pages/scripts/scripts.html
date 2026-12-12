@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>运行脚本 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../lib/codemirror/5.65.16/codemirror.css">
+    <link rel="stylesheet" href="../../css/scripts.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+
+<body>
+    <div class="rs-app">
+        <header class="rs-topbar">
+            <span class="rs-brand">📜 运行脚本</span>
+            <span class="rs-lang-badge" id="rsLangBadge">JavaScript</span>
+            <span class="rs-file-name" id="rsFileName">未打开文件</span>
+            <span class="spacer"></span>
+            <button class="rs-btn" id="btnNew" type="button">新建</button>
+            <button class="rs-btn" id="btnRefresh" type="button">刷新</button>
+            <button class="rs-btn primary" id="btnSave" type="button">保存</button>
+        </header>
+
+        <div class="rs-notice" id="rsNotice" hidden></div>
+
+        <div class="rs-columns">
+            <!-- 左：脚本文件列表 -->
+            <aside class="rs-panel">
+                <div class="rs-panel-header">
+                    <span>脚本文件</span>
+                    <span class="spacer"></span>
+                    <span class="rs-hint" id="rsFileCount">0 个</span>
+                </div>
+                <div class="rs-file-list" id="rsFileList"></div>
+                <div class="rs-panel-footer" id="rsStoragePath">存储目录：—</div>
+            </aside>
+
+            <!-- 中：按钮控制栏 + CodeMirror 编辑器 -->
+            <main class="rs-panel">
+                <div class="rs-toolbar">
+                    <button class="rs-btn primary" id="btnRun" type="button">▶ 运行</button>
+                    <button class="rs-btn ghost" id="btnClearEditor" type="button">清空</button>
+                    <span class="spacer"></span>
+                    <span class="rs-hint">Ctrl+Enter 运行 · Ctrl+S 保存 · 可用 print() / print_html()</span>
+                </div>
+                <div class="rs-editor-wrap">
+                    <textarea id="rsCode"></textarea>
+                </div>
+                <div class="rs-statusbar">
+                    <span id="rsStatus">就绪</span>
+                    <span id="rsCursor">Ln 1, Col 1</span>
+                </div>
+            </main>
+
+            <!-- 右：输出区域（统一 HTML 渲染） -->
+            <aside class="rs-panel">
+                <div class="rs-panel-header">
+                    <span>输出</span>
+                    <span class="spacer"></span>
+                    <button class="rs-btn ghost" id="btnClearOutput" type="button">清空</button>
+                </div>
+                <div class="rs-output-body">
+                    <iframe id="rsOutput" title="脚本输出" sandbox="allow-scripts"></iframe>
+                </div>
+                <div class="rs-input-section">
+                    <div class="rs-input-header">
+                        <span>输入（可选）</span>
+                        <span class="rs-hint">作为 input 变量传入</span>
+                    </div>
+                    <textarea id="rsInput" spellcheck="false" placeholder='JSON 或原始文本，例如 {"name": "duck"}'></textarea>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- 新建 / 另存为弹窗 -->
+    <div class="rs-modal" id="rsNameModal" hidden>
+        <div class="rs-modal-box" role="dialog" aria-modal="true" aria-labelledby="rsModalTitle">
+            <div class="rs-modal-title" id="rsModalTitle">文件名</div>
+            <input type="text" class="rs-modal-input" id="rsNameInput" autocomplete="off" spellcheck="false">
+            <div class="rs-modal-actions">
+                <button class="rs-btn ghost" id="rsNameCancel" type="button">取消</button>
+                <button class="rs-btn primary" id="rsNameOk" type="button">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../../lib/codemirror/5.65.16/codemirror.js"></script>
+    <script src="../../lib/codemirror/5.65.16/addon-matchbrackets.js"></script>
+    <script src="../../lib/codemirror/5.65.16/mode-javascript.js"></script>
+    <script src="../../lib/codemirror/5.65.16/mode-python.js"></script>
+    <script src="../../lib/codemirror/5.65.16/mode-lua.js"></script>
+    <script src="../../js/scripts.js"></script>
+</body>
+
+</html>

@@ -29,6 +29,7 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from .markdown_api import HANDLERS as MARKDOWN_HANDLERS
+from .scripts_api import HANDLERS as SCRIPTS_HANDLERS
 
 # ──────────────────────────────────────────────
 #  配置
@@ -552,6 +553,7 @@ def _register_core_routes() -> None:
     DuckRequestHandler.CUSTOM_ROUTES.update({
         "/api/run-shell": _ShellHandler,
     })
+    DuckRequestHandler.CUSTOM_ROUTES.update(SCRIPTS_HANDLERS)
 
 
 def _register_markdown_routes() -> None:

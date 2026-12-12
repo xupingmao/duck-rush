@@ -91,15 +91,27 @@ const menuConfig = [
         description: "用于格式化、提取和验证 JSON 数据的工具，方便阅读和处理。"
     },
     {
-        id: 'run-script',
+        id: 'scripts',
         name: '运行脚本',
         icon: '📜',
         tabs: [
             {
                 id: 'run-js',
-                name: '运行JS脚本',
-                url: 'pages/runscripts/runjs.html',
-                description: "用于运行自定义 JavaScript 脚本的工具，方便扩展浏览器功能。"
+                name: 'JavaScript',
+                url: 'pages/scripts/scripts.html?lang=js',
+                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，JavaScript 由 Node.js 执行。"
+            },
+            {
+                id: 'run-python',
+                name: 'Python',
+                url: 'pages/scripts/scripts.html?lang=python',
+                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，Python 由 Web 服务器当前解释器执行。"
+            },
+            {
+                id: 'run-lua',
+                name: 'Lua',
+                url: 'pages/scripts/scripts.html?lang=lua',
+                description: "三栏脚本工作台：文件列表、CodeMirror 编辑器与 HTML 输出，Lua 由浏览器内的 Fengari 执行。"
             }
         ]
     },
