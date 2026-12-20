@@ -16,7 +16,7 @@ import sys
 from email.message import Message
 from typing import Any, Dict, NamedTuple, Optional
 
-from duck_utils.cgi_util import Request
+from duck_utils.server.cgi_util import Request
 
 USAGE = """Usage:
     duck-web-api <base64-json-spec>   执行 web-tools 业务接口
@@ -74,7 +74,7 @@ def decode_spec(raw: str) -> Dict[str, Any]:
 
 
 def build_request(spec: Dict[str, Any]) -> Request:
-    """从 spec 构造 duck_utils.cgi_util.Request。"""
+    """从 spec 构造 duck_utils.server.cgi_util.Request。"""
     raw_query = spec.get("query") or {}
     query = {str(k): str(v) for k, v in dict(raw_query).items()}
     if "body_base64" in spec:

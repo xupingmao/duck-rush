@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """兼容转发层：原 Markdown 业务模块已拆分。
 
-- 公共能力（路径校验、编码探测、响应构造、处理器基类）在 ``duck_utils.markdown_util``；
+- 公共能力（路径校验、编码探测、响应构造、处理器基类）在 ``duck_utils.server.markdown_util``；
 - 各接口处理器与业务函数在同级的 ``web-tools/wsgi/md_*.py`` 脚本中；
 - 本模块只保留旧名字与 ``HANDLERS`` 映射，供既有 CLI / 测试导入方使用。
 """
@@ -10,7 +10,7 @@ import importlib.util
 import os
 from typing import Any, Dict, Optional, Tuple
 
-from duck_utils.markdown_util import (  # noqa: F401
+from duck_utils.server.markdown_util import (  # noqa: F401
     ASSETS_DIR, ASSET_API_PATH, ALLOWED_CLIENT_HOSTS, FALLBACK_TEXT_ENCODINGS,
     IMAGE_EXTENSIONS, MD_EXTENSIONS, SAVABLE_ENCODINGS, MarkdownBaseHandler,
     _MarkdownBase, asset_url, decode_text_bytes, ensure_md_path, fail, hex_preview,

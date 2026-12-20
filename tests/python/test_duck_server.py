@@ -23,7 +23,7 @@ if PROJECT_ROOT not in sys.path:
 WEB_TOOLS_DIR = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
 
 # 服务端实现已迁入 duck_utils.server，按标准包路径导入
-from duck_utils import webserver_util as ws  # noqa: E402
+from duck_utils.server import webserver_util as ws  # noqa: E402
 from duck_utils.server import duck_server as ds  # noqa: E402
 
 Request = ds.Request
@@ -301,7 +301,7 @@ class TestDuckRequestHandlerClassVars(unittest.TestCase):
     def test_command_cgi_route_constants(self):
         self.assertEqual(DuckRequestHandler.COMMAND_CGI_PATH, "/api/run_shell")
         self.assertEqual(
-            DuckRequestHandler.COMMAND_CGI_MODULE, "duck_utils.command_cgi_util"
+            DuckRequestHandler.COMMAND_CGI_MODULE, "duck_utils.server.command_cgi_util"
         )
         self.assertEqual(DuckRequestHandler.SCRIPT_CGI_PREFIX, "/api/wsgi/")
         self.assertEqual(DuckRequestHandler.SCRIPT_CGI_DIR, "wsgi")
@@ -392,7 +392,7 @@ class TestCgiDispatch(unittest.TestCase):
         )
         with mock.patch.object(ws.subprocess, "run", return_value=fake_proc) as run:
             status, _headers, body = instance._invoke_cgi(
-                "duck_utils.command_cgi_util", "/api/run_shell", "command=abc", "POST", b"hi"
+                "duck_utils.server.command_cgi_util", "/api/run_shell", "command=abc", "POST", b"hi"
             )
         self.assertEqual(status, 200)
         self.assertEqual(body, b"{}")

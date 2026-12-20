@@ -6,8 +6,8 @@ import os
 import sys
 from typing import Any, Dict, Optional, Tuple
 
-from duck_utils.wsgi_util import make_app, run_wsgi_cgi
-from duck_utils.markdown_util import (
+from duck_utils.server.wsgi_util import make_app, run_wsgi_cgi
+from duck_utils.server.markdown_util import (
     IMAGE_EXTENSIONS, MarkdownBaseHandler, asset_url, decode_text_bytes, fail,
     hex_preview, normalize_path, ok,
 )

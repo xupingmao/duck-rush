@@ -23,8 +23,8 @@ WEB_TOOLS_DIR = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
 if WEB_TOOLS_DIR not in sys.path:
     sys.path.insert(0, WEB_TOOLS_DIR)
 
-from duck_utils import cgi_util
-from duck_utils import command_cgi_util as ccu
+from duck_utils.server import cgi_util
+from duck_utils.server import command_cgi_util as ccu
 from duck_utils.server import duck_server as ds
 
 

@@ -23,7 +23,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 WEB_TOOLS_DIR = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
 
-from duck_utils.cgi_worker_pool import CgiWorkerPool, WsgiWorkerPool
+from duck_utils.server.cgi_worker_pool import CgiWorkerPool, WsgiWorkerPool
 
 
 def make_env(query: str = "", method: str = "GET") -> dict:
@@ -45,7 +45,7 @@ class WsgiWorkerPoolTest(unittest.TestCase):
     def setUp(self) -> None:
         self.pool: Optional[WsgiWorkerPool] = WsgiWorkerPool(
             workers=1, timeout=20,
-            preload=["duck_utils.wsgi_util", "duck_utils.markdown_util"],
+            preload=["duck_utils.server.wsgi_util", "duck_utils.server.markdown_util"],
         )
 
     def tearDown(self) -> None:
@@ -101,7 +101,7 @@ class WsgiWorkerPoolTest(unittest.TestCase):
             script = os.path.join(group, "nested.py")
             with open(script, "w", encoding="utf-8") as fp:
                 fp.write(
-                    "from duck_utils.wsgi_util import make_app, ApiResult\n"
+                    "from duck_utils.server.wsgi_util import make_app, ApiResult\n"
                     "from helper import VALUE\n"
                     "class NestedHandler:\n"
                     "    def do_GET(self, request):\n"
@@ -159,7 +159,7 @@ class ScriptLifecycleTest(unittest.TestCase):
     """脚本级缓存：app 复用、热加载、LRU 上限与 worker 进程回收。"""
 
     SCRIPT_TEMPLATE = (
-        "from duck_utils.wsgi_util import make_app, ApiResult\n"
+        "from duck_utils.server.wsgi_util import make_app, ApiResult\n"
         "class HotHandler:\n"
         "    def do_GET(self, request):\n"
         "        return ApiResult.ok(data={'version': '__VERSION__'})\n"
@@ -176,7 +176,7 @@ class ScriptLifecycleTest(unittest.TestCase):
                    max_entries: int = 32) -> WsgiWorkerPool:
         return WsgiWorkerPool(
             workers=1, timeout=20,
-            preload=["duck_utils.wsgi_util"],
+            preload=["duck_utils.server.wsgi_util"],
             idle_seconds=idle_seconds, max_entries=max_entries,
         )
 

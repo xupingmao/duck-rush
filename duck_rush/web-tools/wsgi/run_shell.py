@@ -7,8 +7,8 @@
 
 import sys
 
-from duck_utils.command_cgi_util import execute_command_request
-from duck_utils.wsgi_util import make_command_app, run_wsgi_cgi
+from duck_utils.server.command_cgi_util import execute_command_request
+from duck_utils.server.wsgi_util import make_command_app, run_wsgi_cgi
 
 
 app = make_command_app(execute_command_request)

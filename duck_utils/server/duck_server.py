@@ -26,8 +26,8 @@ import argparse
 from typing import Any, Optional
 from urllib.parse import urlparse, parse_qs
 
-from duck_utils import webserver_util as _ws
-from duck_utils import cgi_util as _cgi
+from duck_utils.server import webserver_util as _ws
+from duck_utils.server import cgi_util as _cgi
 
 # 兼容转发：外部代码/测试可直接从 duck_utils.server.duck_server 导入这些名字
 Request = _cgi.Request
@@ -71,7 +71,7 @@ class WebToolsRequestHandler(DuckRequestHandler):
         if path != ASSET_PATH:
             return False
         host = self.client_address[0] if self.client_address else ""
-        from duck_utils.markdown_util import ALLOWED_CLIENT_HOSTS, normalize_path
+        from duck_utils.server.markdown_util import ALLOWED_CLIENT_HOSTS, normalize_path
 
         if host not in ALLOWED_CLIENT_HOSTS:
             self.send_error(403, "Forbidden")
@@ -109,7 +109,7 @@ class WebToolsRequestHandler(DuckRequestHandler):
 # 保留 COMMAND_CGI_* 转发名以兼容旧调用方，但本服务优先走 SCRIPT_ALIASES。
 DuckRequestHandler.SCRIPT_ALIASES = {"/api/run_shell": "run_shell.py"}
 DuckRequestHandler.COMMAND_CGI_PATH = "/api/run_shell"
-DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.command_cgi_util"
+DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.server.command_cgi_util"
 
 
 # ── 命令行入口 ────────────────────────────────

@@ -4,8 +4,8 @@
 import sys
 from typing import Any, Dict
 
-from duck_utils.wsgi_util import make_app, run_wsgi_cgi
-from duck_utils.markdown_util import (
+from duck_utils.server.wsgi_util import make_app, run_wsgi_cgi
+from duck_utils.server.markdown_util import (
     MarkdownBaseHandler, ensure_md_path, fail, ok, read_markdown,
 )
 

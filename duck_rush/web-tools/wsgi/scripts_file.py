@@ -3,7 +3,7 @@
 
 import sys
 
-from duck_utils.wsgi_util import make_app, run_wsgi_cgi
+from duck_utils.server.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.server.scripts_api import ScriptsFileHandler
 
 

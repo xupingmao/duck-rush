@@ -19,7 +19,7 @@ if PROJECT_ROOT not in sys.path:
 HERE = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
 SCRIPT = os.path.join(HERE, "duck-web-tools.py")
 
-from duck_utils import server_launcher  # noqa: E402
+from duck_utils.server import server_launcher  # noqa: E402
 
 
 def load_mod() -> Any:

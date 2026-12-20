@@ -11,8 +11,8 @@ import re
 import sys
 from typing import Any, Dict, Optional
 
-from duck_utils.wsgi_util import make_app, run_wsgi_cgi
-from duck_utils.markdown_util import (
+from duck_utils.server.wsgi_util import make_app, run_wsgi_cgi
+from duck_utils.server.markdown_util import (
     ASSETS_DIR, MarkdownBaseHandler, ensure_md_path, fail, ok,
 )
 

@@ -20,7 +20,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from duck_utils.server import markdown_api as api  # noqa: E402
-import duck_utils.markdown_util as shared  # noqa: E402
+import duck_utils.server.markdown_util as shared  # noqa: E402
 
 
 def load_script(name: str) -> Any:

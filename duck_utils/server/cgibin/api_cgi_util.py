@@ -10,7 +10,7 @@ import re
 import sys
 from typing import Optional
 
-from duck_utils.command_cgi_util import CommandOutcome, run_command_cgi
+from duck_utils.server.command_cgi_util import CommandOutcome, run_command_cgi
 
 # 兼容旧命令 ``-m server.api_cli_util`` 与新标准包路径
 _INLINE_RE = re.compile(

@@ -21,7 +21,7 @@ PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from duck_utils import cgi_util, webserver_util as ws
+from duck_utils.server import cgi_util, webserver_util as ws
 
 
 def free_port() -> int:
@@ -32,7 +32,7 @@ def free_port() -> int:
 
 PING_CGI = '''\
 import sys
-from duck_utils.cgi_util import run_cgi
+from duck_utils.server.cgi_util import run_cgi
 
 class PingHandler:
     def do_GET(self, request):
@@ -61,7 +61,7 @@ class DuckUtilsWebServerTest(unittest.TestCase):
         """不依赖 web-tools：直接用 duck_utils 的默认命令 CGI 路径。"""
         old_cwd = os.getcwd()
         saved_module = ws.DuckRequestHandler.COMMAND_CGI_MODULE
-        ws.DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.command_cgi_util"
+        ws.DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.server.command_cgi_util"
         with tempfile.TemporaryDirectory() as tmpdir:
             server: Optional[ws.DuckServer] = None
             try:

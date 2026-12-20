@@ -45,7 +45,7 @@ import signal
 from typing import Any, List, NamedTuple, Optional
 
 # 服务端实现已迁入 duck_utils.server，按标准包路径导入
-from duck_utils import server_launcher
+from duck_utils.server import server_launcher
 from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
 
 
@@ -401,7 +401,7 @@ _server_port: Optional[int] = None
 def start_http_server(
     port: int = DEFAULT_PORT, extra_args: Optional[List[str]] = None
 ) -> Optional[subprocess.Popen[Any]]:
-    """启动 HTTP 服务（统一走 duck_utils.server_launcher）。"""
+    """启动 HTTP 服务（统一走 duck_utils.server.server_launcher）。"""
     global _server_process, _server_port
     web_tools_dir = get_web_tools_dir()
     _server_process = server_launcher.start_server(

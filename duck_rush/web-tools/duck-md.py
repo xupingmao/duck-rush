@@ -21,7 +21,7 @@ from typing import Any, List, Optional
 from urllib.parse import urlencode
 
 # 服务端实现已迁入 duck_utils.server，按标准包路径导入
-from duck_utils import server_launcher
+from duck_utils.server import server_launcher
 from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
 
 _server_process: Optional[subprocess.Popen[Any]] = None
@@ -52,7 +52,7 @@ def build_editor_url(port: int, directory: str) -> str:
 
 
 def start_http_server(port: int, extra_args: Optional[List[str]] = None) -> Optional[subprocess.Popen[Any]]:
-    """启动工具中心的 HTTP 服务（统一走 duck_utils.server_launcher）。"""
+    """启动工具中心的 HTTP 服务（统一走 duck_utils.server.server_launcher）。"""
     global _server_process
     _server_process = server_launcher.start_server(
         port,

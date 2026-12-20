@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""duck_utils.server_launcher 单元测试（仅依赖标准库）。
+"""duck_utils.server.server_launcher 单元测试（仅依赖标准库）。
 
 直接运行: python tests/python/test_server_launcher.py
 """
@@ -16,7 +16,7 @@ PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from duck_utils import server_launcher as launcher  # noqa: E402
+from duck_utils.server import server_launcher as launcher  # noqa: E402
 
 
 class FakeProcess:

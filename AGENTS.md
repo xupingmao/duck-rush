@@ -12,7 +12,8 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 - `duck_rush/duck.py` — CLI入口，按名称匹配并执行各脚本
 - `duck_rush/web-tools/` — 独立Web工具中心，入口 `index.html`
 - `duck_rush/gui-tools/floatbar/` — tkinter浮动工具栏
-- `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`wsgi_util`、`cgi_worker_pool`、`server/` 等），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
+- `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`server/` 等），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
+  - **服务器相关代码全部在 `duck_utils/server/`**：`webserver_util`（HTTP + 路由）、`cgi_util`（CGI 协议）、`wsgi_util`（WSGI 适配）、`cgi_worker_pool`（worker 池）、`command_cgi_util`（命令执行）、`server_launcher`（启动/停止）、`markdown_util` + `markdown_api` + `scripts_api` + `duck_server`（web-tools 业务）、`cgibin/`（兼容入口）。新代码统一用 `from duck_utils.server.<模块> import ...`；`duck_utils.<模块>` 旧路径仅为薄转发别名，勿在新代码中使用
 - `scripts/` — 开发运维脚本：`run_tests.py`（统一测试入口）、`update_duck_utils.py`（更新已安装的 duck_utils）
 - `config/requirements.txt` — Python依赖（termcolor, fire, chardet, xlwt, xlrd）
 - `install.py` — 构建/安装编排脚本（**无其他构建系统**）
@@ -54,7 +55,7 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 
 ## 开发注意事项
 
-- **WSGI worker 池 + 脚本热加载**：Web 服务器的脚本接口走标准 WSGI 协议——`web-tools/wsgi/**/*.py` 各自导出 `app(environ, start_response)`（由 `duck_utils/wsgi_util.py` 的 `make_app` 生成，业务 handler 的 `do_XXX(request)` 接口不变），URL 为 `/api/wsgi/<name>.py?<query>`，可建子目录（如 `/api/wsgi/group/name.py` 对应 `wsgi/group/name.py`）；旧的 `/api/cgi-bin/` 前缀仍兼容指向同一目录。服务器把请求转成 WSGI environ 交给常驻 worker 进程池（`duck_utils/cgi_worker_pool.py`）在进程内驱动 app，不再替换 stdin/stdout、不再解析 `Status:` 文本、不再 monkeypatch handler（实测端到端约 404ms → 16ms）。
+- **WSGI worker 池 + 脚本热加载**：Web 服务器的脚本接口走标准 WSGI 协议——`web-tools/wsgi/**/*.py` 各自导出 `app(environ, start_response)`（由 `duck_utils/server/wsgi_util.py` 的 `make_app` 生成，业务 handler 的 `do_XXX(request)` 接口不变），URL 为 `/api/wsgi/<name>.py?<query>`，可建子目录（如 `/api/wsgi/group/name.py` 对应 `wsgi/group/name.py`）；旧的 `/api/cgi-bin/` 前缀仍兼容指向同一目录。服务器把请求转成 WSGI environ 交给常驻 worker 进程池（`duck_utils/server/cgi_worker_pool.py`）在进程内驱动 app，不再替换 stdin/stdout、不再解析 `Status:` 文本、不再 monkeypatch handler（实测端到端约 404ms → 16ms）。
   - **热加载**：每次请求比对脚本 `(mtime_ns, size)` 指纹，改文件后下次请求用 `importlib` 重新加载并替换缓存 app，无需重启服务；同脚本的 app 在 worker 内复用。
   - **闲置内存释放（真降 RSS）**：worker 空闲超过 `DUCK_CGI_SCRIPT_IDLE`（秒，默认 300）后由池主进程**终止该子进程**，OS 回收其全部内存（区别于进程内 `gc.collect()` 不归还 RSS）；下次请求自动重建 worker。缓存上限 `DUCK_CGI_SCRIPT_MAX`（默认 32）按最久未访问淘汰。
   - 超时或崩溃自动重建 worker。`pool.stats()` 可查看缓存条目/加载/重载/驱逐计数与存活 worker 数。设 `DUCK_CGI_POOL=0` 回退到每请求独立 CGI 子进程（脚本仍可独立运行：`python web-tools/wsgi/xxx.py`，走 `run_wsgi_cgi` 适配输出 CGI 文本）。worker 在第一次请求时才启动（spawn 预热）。
