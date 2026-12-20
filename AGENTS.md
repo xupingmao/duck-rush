@@ -13,7 +13,7 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 - `duck_rush/web-tools/` — 独立Web工具中心，入口 `index.html`
 - `duck_rush/gui-tools/floatbar/` — tkinter浮动工具栏
 - `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`server/` 等），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
-  - **服务器相关代码全部在 `duck_utils/server/`**：`webserver_util`（HTTP + 路由）、`cgi_util`（CGI 协议）、`wsgi_util`（WSGI 适配）、`cgi_worker_pool`（worker 池）、`command_cgi_util`（命令执行）、`server_launcher`（启动/停止）、`markdown_util` + `markdown_api` + `scripts_api` + `duck_server`（web-tools 业务）、`cgibin/`（兼容入口）。新代码统一用 `from duck_utils.server.<模块> import ...`；`duck_utils.<模块>` 旧路径仅为薄转发别名，勿在新代码中使用
+  - **服务器相关代码全部在 `duck_utils/server/`**：`webserver_util`（HTTP + 路由）、`cgi_util`（CGI 协议）、`wsgi_util`（WSGI 适配）、`cgi_worker_pool`（worker 池）、`command_cgi_util`（命令执行）、`server_launcher`（启动/停止）、`markdown_util` + `markdown_api` + `scripts_api` + `duck_server`（web-tools 业务）、`cgibin/`（兼容入口）。统一用 `from duck_utils.server.<模块> import ...`；旧的 `duck_utils.<模块>` 顶层兼容转发层已清理，不再可用
 - `scripts/` — 开发运维脚本：`run_tests.py`（统一测试入口）、`update_duck_utils.py`（更新已安装的 duck_utils）
 - `config/requirements.txt` — Python依赖（termcolor, fire, chardet, xlwt, xlrd）
 - `install.py` — 构建/安装编排脚本（**无其他构建系统**）
