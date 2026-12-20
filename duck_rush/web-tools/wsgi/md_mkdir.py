@@ -16,7 +16,8 @@ def create_directory(parent_path: str, name: str) -> str:
 
     隐藏目录（点开头）会被目录列表跳过，创建后看不见，因此直接拒绝。
     """
-    parent = normalize_path(parent_path) if parent_path else os.path.expanduser("~")
+    # 与 md_browse 的默认目录保持一致：未指定父目录时使用当前工作目录。
+    parent = normalize_path(parent_path) if parent_path else os.getcwd()
     if not os.path.isdir(parent):
         raise ValueError("目录不存在: %s" % parent)
     folder = str(name or "").strip()

@@ -203,6 +203,17 @@ class ScriptCgiProcessTest(unittest.TestCase):
             names = [entry["name"] for entry in payload["data"]["entries"]]
             self.assertIn("doc.md", names)
 
+    def test_md_browse_defaults_to_cwd(self) -> None:
+        # 未传 dir 时默认打开当前工作目录（run_script 以 WEB_TOOLS_DIR 为 cwd）。
+        proc = run_script("md_browse.py", query="")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = decode_cgi_json(proc.stdout)
+        self.assertTrue(payload["success"])
+        self.assertEqual(
+            os.path.abspath(payload["data"]["dir"]),
+            os.path.abspath(WEB_TOOLS_DIR),
+        )
+
     def test_md_save_and_file_script(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             target = os.path.join(tmpdir, "note.md").replace("\\", "\\\\")

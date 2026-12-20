@@ -56,7 +56,8 @@ class MarkdownBrowseHandler(MarkdownBaseHandler):
             return denied
         try:
             raw_dir = request.query.get("dir", "")
-            dir_path = normalize_path(raw_dir) if raw_dir else os.path.expanduser("~")
+            # 未指定目录时默认打开当前工作目录（服务进程的工作目录）。
+            dir_path = normalize_path(raw_dir) if raw_dir else os.getcwd()
             return ok({"dir": dir_path, "entries": list_directory(dir_path)})
         except (OSError, ValueError) as e:
             return fail(str(e))
