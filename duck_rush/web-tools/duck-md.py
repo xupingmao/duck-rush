@@ -14,40 +14,27 @@ Usage:
 import argparse
 import os
 import platform
-import signal
-import socket
 import subprocess
 import sys
 import time
 from typing import Any, List, Optional
 from urllib.parse import urlencode
 
-# 服务端实现在 web-tools/server/ 下；兼容直接执行与测试加载两种路径
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
+# 服务端实现已迁入 duck_utils.server，按标准包路径导入
+from duck_utils import server_launcher
+from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
 
 _server_process: Optional[subprocess.Popen[Any]] = None
 
 
 def is_port_in_use(port: int) -> bool:
-    """检测本机端口是否已有服务监听。"""
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            return True
-    except OSError:
-        return False
+    """检测本机端口是否已有服务监听（共享实现）。"""
+    return server_launcher.is_port_in_use(port)
 
 
 def wait_for_server(port: int, timeout: float = 5.0) -> bool:
-    """等待服务器开始监听端口；进程提前退出时立即返回失败。"""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if is_port_in_use(port):
-            return True
-        if _server_process is not None and _server_process.poll() is not None:
-            return False
-        time.sleep(0.1)
-    return False
+    """等待服务器开始监听端口；本脚本启动的进程提前退出时立即失败。"""
+    return server_launcher.wait_for_server(port, process=_server_process, timeout=timeout)
 
 
 def get_web_tools_dir() -> str:
@@ -65,23 +52,15 @@ def build_editor_url(port: int, directory: str) -> str:
 
 
 def start_http_server(port: int, extra_args: Optional[List[str]] = None) -> Optional[subprocess.Popen[Any]]:
-    """启动工具中心的 HTTP 服务，成功时返回进程对象。"""
+    """启动工具中心的 HTTP 服务（统一走 duck_utils.server_launcher）。"""
     global _server_process
-    cmd = [sys.executable, get_server_script(), "--port", str(port)]
-    if extra_args:
-        cmd.extend(extra_args)
-    print("服务器命令: " + " ".join(cmd))
-    try:
-        _server_process = subprocess.Popen(cmd, cwd=get_web_tools_dir())
-        if not wait_for_server(port):
-            print("错误: 服务器启动后端口 %d 未就绪，可能已被占用或启动失败" % port, file=sys.stderr)
-            _stop_server()
-            return None
-        print("HTTP 服务器已启动，端口: %d" % port)
-        return _server_process
-    except OSError as e:
-        print("错误: 启动 HTTP 服务器失败 - %s" % e, file=sys.stderr)
-        return None
+    _server_process = server_launcher.start_server(
+        port,
+        get_server_script(),
+        cwd=get_web_tools_dir(),
+        extra_args=extra_args,
+    )
+    return _server_process
 
 
 def open_browser(url: str) -> bool:
@@ -106,13 +85,7 @@ def open_browser(url: str) -> bool:
 
 def _stop_server() -> None:
     global _server_process
-    process = _server_process
-    if process is None:
-        return
-    if platform.system() == "Windows":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-    else:
-        process.send_signal(signal.SIGTERM)
+    server_launcher.stop_server(_server_process)
     _server_process = None
 
 

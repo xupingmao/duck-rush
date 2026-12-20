@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""web-tools 的 HTTP 服务入口：通用能力 + 二进制附件直出路由。
+
+所有 JSON 业务接口统一到 ``/api/cgi-bin/<name>.py?<query>``：每个接口一个独立
+Python 脚本，放在 ``web-tools/cgi-bin/`` 下，由通用服务器以 shell=False 直接执行。
+命令接口 ``/api/run_shell?command=<base64>`` 映射到 ``cgi-bin/run_shell.py``。
+通用 HTTP/CGI 能力在 ``duck_utils``。本文件只保留：
+
+- 注册脚本 CGI 的简洁路径别名；
+- Markdown 附件的二进制直出（图片 ``<img src>`` 无法消费 JSON）；
+- 命令行入口。
+
+为兼容既有调用方，仍从本模块转发 duck_utils 中的通用名字。
+
+Usage:
+    python -m duck_utils.server.duck_server       # 启动服务器（默认端口 8000）
+    python -m duck_utils.server.duck_server --port 3000
+    DUCK_SERVER_PORT=3000 python duck-server.py  # 通过兼容入口启动
+"""
+
+import os
+import sys
+import logging
+import argparse
+from typing import Any, Optional
+from urllib.parse import urlparse, parse_qs
+
+from duck_utils import webserver_util as _ws
+from duck_utils import cgi_util as _cgi
+
+# 兼容转发：外部代码/测试可直接从 duck_utils.server.duck_server 导入这些名字
+Request = _cgi.Request
+APIResponse = _cgi.APIResponse
+ApiResult = _cgi.ApiResult
+parse_cgi_output = _cgi.parse_cgi_output
+DEFAULT_PORT = _ws.DEFAULT_PORT
+PORT_ENV_VAR = _ws.PORT_ENV_VAR
+DEFAULT_HOST = _ws.DEFAULT_HOST
+CGI_TIMEOUT_SECONDS = _ws.CGI_TIMEOUT_SECONDS
+ServerConfig = _ws.ServerConfig
+log = _ws.log
+safe_reason_phrase = _ws.safe_reason_phrase
+START_TS = _ws.START_TS
+CACHE_BUST_PARAM = _ws.CACHE_BUST_PARAM
+append_cache_param = _ws.append_cache_param
+add_cache_bust = _ws.add_cache_bust
+resolve_port = _ws.resolve_port
+BaseBizHandler = _ws.BaseBizHandler
+DuckRequestHandler = _ws.DuckRequestHandler
+DuckServer = _ws.DuckServer
+create_server = _ws.create_server
+
+# web-tools 脚本目录（cgi-bin 的父目录）。源码布局下从仓库根推导；
+# 安装到 site-packages 后不存在该目录，回退到当前工作目录。
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+WEB_TOOLS_ROOT: str = os.path.join(_REPO_ROOT, "duck_rush", "web-tools")
+if not os.path.isdir(WEB_TOOLS_ROOT):
+    WEB_TOOLS_ROOT = os.getcwd()
+
+ASSET_PATH: str = "/api/md/asset"
+
+
+class WebToolsRequestHandler(DuckRequestHandler):
+    """在通用服务器之上增加 Markdown 附件二进制直出。"""
+
+    def _serve_asset(self) -> bool:
+        """命中附件接口时直接输出原始字节，其余路径返回 False。"""
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        if path != ASSET_PATH:
+            return False
+        host = self.client_address[0] if self.client_address else ""
+        from duck_utils.markdown_util import ALLOWED_CLIENT_HOSTS, normalize_path
+
+        if host not in ALLOWED_CLIENT_HOSTS:
+            self.send_error(403, "Forbidden")
+            return True
+        try:
+            query = {
+                key: values[0] for key, values in parse_qs(parsed.query).items() if values
+            }
+            file_path = normalize_path(query.get("path", ""))
+            if not os.path.isfile(file_path):
+                self.send_error(404, "File not found")
+                return True
+            import mimetypes
+
+            with open(file_path, "rb") as fp:
+                data = fp.read()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(file_path)[0]
+                             or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(data)
+        except (OSError, ValueError):
+            self.send_error(404, "File not found")
+        return True
+
+    def do_GET(self) -> None:
+        if self._serve_asset():
+            return
+        super().do_GET()
+
+
+# /api/run_shell 是 cgi-bin/run_shell.py 的简洁别名；脚本 CGI 目录相对服务目录解析。
+# 保留 COMMAND_CGI_* 转发名以兼容旧调用方，但本服务优先走 SCRIPT_ALIASES。
+DuckRequestHandler.SCRIPT_ALIASES = {"/api/run_shell": "run_shell.py"}
+DuckRequestHandler.COMMAND_CGI_PATH = "/api/run_shell"
+DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.command_cgi_util"
+
+
+# ── 命令行入口 ────────────────────────────────
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Duck HTTP Server")
+    parser.add_argument(
+        "--port", "-p", type=int, default=None,
+        help=f"端口号 (优先级: 参数 > 环境变量 {PORT_ENV_VAR} > 默认值 {DEFAULT_PORT})",
+    )
+    parser.add_argument(
+        "--host", type=str, default=DEFAULT_HOST, help=f"监听地址 (默认: {DEFAULT_HOST})"
+    )
+    parser.add_argument(
+        "--directory", "-d", type=str, default=None, help="服务目录 (默认: 当前目录)"
+    )
+    parser.add_argument("--debug-log", action="store_true", help="开启调试日志")
+    args = parser.parse_args()
+
+    ServerConfig.debug_log = args.debug_log
+    if args.debug_log:
+        logging.getLogger().setLevel(logging.DEBUG)
+
+    server = DuckServer(
+        host=args.host,
+        port=resolve_port(args.port),
+        directory=args.directory,
+        handler_class=WebToolsRequestHandler,
+    )
+
+    try:
+        server.start()
+    except KeyboardInterrupt:
+        print()
+        log.info("正在停止服务器...")
+        server.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

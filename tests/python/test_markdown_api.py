@@ -4,31 +4,28 @@
 直接运行: python tests/python/test_markdown_api.py
 """
 
+import codecs
 import datetime
-import importlib.util
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from typing import Any, Dict
 from urllib.parse import unquote
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-HERE = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools", "server")
-MODULE_PATH = os.path.join(HERE, "markdown_api.py")
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from duck_utils.server import markdown_api as api  # noqa: E402
+import duck_utils.markdown_util as shared  # noqa: E402
 
 
-def load_mod() -> Any:
-    """以 importlib 加载模块（文件名含下划线，这里仅为兼容统一测试入口）"""
-    spec = importlib.util.spec_from_file_location("markdown_api_test", MODULE_PATH)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-api = load_mod()
+def load_script(name: str) -> Any:
+    """复用兼容层的加载器，保证测试与业务拿到同一个模块实例。"""
+    return api.load_script(name)
 
 
 class FakeRequest:
@@ -80,12 +77,13 @@ class MarkdownApiTest(unittest.TestCase):
         def raise_conflict(*args: Any, **kwargs: Any) -> None:
             raise FileExistsError("文件名冲突: 20261209_211803.png 已存在")
 
-        original = api.upload_attachment
-        api.upload_attachment = raise_conflict
+        md_upload = load_script("md_upload")
+        original = md_upload.upload_attachment
+        md_upload.upload_attachment = raise_conflict
         try:
             result = handler.do_POST(request)
         finally:
-            api.upload_attachment = original
+            md_upload.upload_attachment = original
         self.assertEqual(result["code"], 2)
         self.assertIn("文件名冲突", result["message"])
 
@@ -204,7 +202,7 @@ class MarkdownApiTest(unittest.TestCase):
         target = os.path.join(self.tmpdir, "enc.txt")
         saved = api.write_text_file(target, "中文内容", "utf-16")
         with open(saved, "rb") as fp:
-            self.assertTrue(fp.read().startswith(api.codecs.BOM_UTF16_LE))
+            self.assertTrue(fp.read().startswith(codecs.BOM_UTF16_LE))
         with open(saved, "r", encoding="utf-16") as fp:
             self.assertEqual(fp.read(), "中文内容")
 
@@ -230,6 +228,90 @@ class MarkdownApiTest(unittest.TestCase):
         result = handler.do_GET(FakeRequest({}))
         self.assertEqual(result["code"], 403)
         self.assertEqual(response.status, 0)
+
+
+class MarkdownSplitTest(unittest.TestCase):
+    """拆分后的职责边界：公共能力在 duck_utils，处理器在各自 CGI 脚本。"""
+
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.mkdtemp(prefix="duck-md-split-")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_shared_module_has_no_handlers(self) -> None:
+        for name in ("MarkdownBrowseHandler", "MarkdownSaveHandler",
+                     "MarkdownUploadHandler", "list_directory", "upload_attachment"):
+            self.assertFalse(hasattr(shared, name), name)
+
+    def test_shared_helpers_available(self) -> None:
+        self.assertEqual(shared.normalize_path("  %s  " % self.tmpdir), self.tmpdir)
+        self.assertEqual(shared.ok({"x": 1})["data"], {"x": 1})
+        self.assertEqual(shared.fail("boom")["message"], "boom")
+        self.assertEqual(shared.decode_text_bytes("中文".encode("utf-16")),
+                         ("中文", "utf-16"))
+
+    def test_handlers_live_in_scripts(self) -> None:
+        cases = {
+            "md_browse": "MarkdownBrowseHandler",
+            "md_stat": "MarkdownStatHandler",
+            "md_file": "MarkdownFileHandler",
+            "md_save": "MarkdownSaveHandler",
+            "md_mkdir": "MarkdownMkdirHandler",
+            "md_raw": "MarkdownRawHandler",
+            "md_upload": "MarkdownUploadHandler",
+            "md_asset": "MarkdownAssetHandler",
+        }
+        handlers = api.HANDLERS
+        for script, class_name in cases.items():
+            module = load_script(script)
+            self.assertTrue(hasattr(module, class_name), script)
+            self.assertIs(handlers["/api/md/" + script[3:]], getattr(module, class_name))
+
+    def test_script_calls_shared_base(self) -> None:
+        for script in ("md_browse", "md_save", "md_upload", "md_asset"):
+            module = load_script(script)
+            handler = next(
+                value for name, value in vars(module).items()
+                if name.startswith("Markdown") and isinstance(value, type)
+                and value.__module__ == module.__name__
+            )
+            self.assertIs(handler.__mro__[1], shared.MarkdownBaseHandler, script)
+
+    def test_asset_handler_writes_bytes(self) -> None:
+        import io
+
+        class AssetResponse:
+            def __init__(self) -> None:
+                self.client_address = ("127.0.0.1", 1)
+                self.wfile = io.BytesIO()
+                self.status = 0
+                self.headers: Dict[str, str] = {}
+
+            def send_response(self, code: int, message: str = "") -> None:
+                self.status = code
+
+            def send_header(self, key: str, value: str) -> None:
+                self.headers[key] = value
+
+            def end_headers(self) -> None:
+                return None
+
+            def send_error(self, code: int, message: str = "") -> None:
+                self.status = code
+
+        asset = os.path.join(self.tmpdir, "pic.png")
+        with open(asset, "wb") as fp:
+            fp.write(b"\x89PNG")
+        module = load_script("md_asset")
+        handler = module.MarkdownAssetHandler()
+        res = AssetResponse()
+        handler._res = res
+        result = handler.do_GET(FakeRequest({"path": asset}))
+        self.assertIsNone(result)
+        self.assertEqual(res.status, 200)
+        self.assertEqual(res.wfile.getvalue(), b"\x89PNG")
+        self.assertEqual(res.headers["Content-Type"], "image/png")
 
 
 if __name__ == "__main__":

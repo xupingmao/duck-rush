@@ -42,33 +42,21 @@ import sys
 import argparse
 import time
 import signal
-import socket
 from typing import Any, List, NamedTuple, Optional
 
-# 服务端实现在 web-tools/server/ 下；兼容直接执行与测试加载两种路径
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
+# 服务端实现已迁入 duck_utils.server，按标准包路径导入
+from duck_utils import server_launcher
+from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
 
 
 def is_port_in_use(port: int) -> bool:
-    """检测本机端口是否已有服务监听。"""
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            return True
-    except OSError:
-        return False
+    """检测本机端口是否已有服务监听（共享实现）。"""
+    return server_launcher.is_port_in_use(port)
 
 
 def wait_for_server(port: int, timeout: float = 5.0) -> bool:
-    """等待服务器开始监听端口；进程提前退出时立即返回失败。"""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if is_port_in_use(port):
-            return True
-        if _server_process is not None and _server_process.poll() is not None:
-            return False
-        time.sleep(0.1)
-    return False
+    """等待服务器开始监听端口；本启动器拉起的进程提前退出时立即失败。"""
+    return server_launcher.wait_for_server(port, process=_server_process, timeout=timeout)
 
 
 def get_web_tools_dir() -> str:
@@ -413,29 +401,20 @@ _server_port: Optional[int] = None
 def start_http_server(
     port: int = DEFAULT_PORT, extra_args: Optional[List[str]] = None
 ) -> Optional[subprocess.Popen[Any]]:
+    """启动 HTTP 服务（统一走 duck_utils.server_launcher）。"""
     global _server_process, _server_port
     web_tools_dir = get_web_tools_dir()
-
-    cmd = [sys.executable, get_server_script(), "--port", str(port)]
-    if extra_args:
-        cmd.extend(extra_args)
-
-    cmd_str = " ".join(cmd)
-    print(f"服务器命令: {cmd_str}")
-
-    try:
-        _server_process = subprocess.Popen(cmd, cwd=web_tools_dir)
-        if not wait_for_server(port):
-            print(f"错误: 服务器启动后端口 {port} 未就绪，可能已被占用或启动失败", file=sys.stderr)
-            _stop_server()
-            return None
-        print(f"HTTP 服务器已启动，端口: {port}")
-        print(f"服务器目录: {web_tools_dir}")
-        print(f"访问地址: http://localhost:{port}/index.html")
-        return _server_process
-    except Exception as e:
-        print(f"错误: 启动 HTTP 服务器失败 - {e}", file=sys.stderr)
+    _server_process = server_launcher.start_server(
+        port,
+        get_server_script(),
+        cwd=web_tools_dir,
+        extra_args=extra_args,
+    )
+    if _server_process is None:
         return None
+    print(f"服务器目录: {web_tools_dir}")
+    print(f"访问地址: http://localhost:{port}/index.html")
+    return _server_process
 
 
 def open_browser(url: str) -> bool:
@@ -557,16 +536,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 def _stop_server() -> None:
     global _server_process, _server_port
-    process = _server_process
-    if process is None:
-        return
-    if platform.system() == "Windows":
-        _run_command(["taskkill", "/F", "/T", "/PID", str(process.pid)])
-    else:
-        try:
-            process.send_signal(signal.SIGTERM)
-        except OSError:
-            pass
+    server_launcher.stop_server(_server_process)
     if _server_port is not None:
         remove_pid_file(_server_port)
     _server_process = None

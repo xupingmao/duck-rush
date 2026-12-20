@@ -14,8 +14,12 @@ from typing import Any, List
 from unittest.mock import call, patch
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 HERE = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
 SCRIPT = os.path.join(HERE, "duck-web-tools.py")
+
+from duck_utils import server_launcher  # noqa: E402
 
 
 def load_mod() -> Any:
@@ -293,8 +297,8 @@ class DuckWebToolsTest(unittest.TestCase):
         fake_proc = type("P", (), {"pid": 5555})()
         with patch.object(mod, "_server_process", None), \
                 patch.object(mod, "_server_port", None), \
-                patch.object(mod.subprocess, "Popen", return_value=fake_proc), \
-                patch.object(mod, "wait_for_server", return_value=True), \
+                patch.object(server_launcher.subprocess, "Popen", return_value=fake_proc), \
+                patch.object(server_launcher, "wait_for_server", return_value=True), \
                 patch.object(mod, "write_pid_file") as write:
             proc = mod.start_http_server(8123)
         self.assertIs(proc, fake_proc)

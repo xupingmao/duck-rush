@@ -147,10 +147,13 @@ def ensure_venv() -> str:
 
 class InstallConfig:
     code_ext_set = set([".py", ".sh", ".command", ".bat", ".cmd"])
-    
+
     # 跳过的文件
     skip_file_set = set(["__init__.py"])
-    
+
+    # 跳过的目录名（CGI 脚本是 HTTP 入口，不是独立 CLI 命令）
+    skip_dir_set = set(["cgi-bin", "__pycache__"])
+
     # 非代码文件
     not_code_file_set = set([".md", ".txt", ".html"])
 
@@ -165,6 +168,14 @@ class InstallConfig:
             # 跳过 *_util.py 工具类
             return True
         return False
+
+    @classmethod
+    def is_skip_path(cls, fpath=""):
+        """按目录判断跳过；cgi-bin 下的脚本由 HTTP 服务执行，不装成命令。"""
+        parts = os.path.normpath(fpath).replace("\\", "/").split("/")
+        if any(part in cls.skip_dir_set for part in parts[:-1]):
+            return True
+        return cls.is_skip_file(parts[-1] if parts else "")
 
 
 def log_info(fmt, *args):
@@ -255,15 +266,14 @@ def collect_commands(extra_roots: Optional[List[str]] = None, extra_files: Optio
             continue
         for root, dirs, files in os.walk(src_root):
             for fname in files:
-                if InstallConfig.is_skip_file(fname):
+                fpath = os.path.abspath(os.path.join(root, fname))
+                if InstallConfig.is_skip_path(fpath):
                     continue
 
                 name, ext = os.path.splitext(fname)
                 ext = ext.lower()
                 if ext not in InstallConfig.code_ext_set:
                     continue
-
-                fpath = os.path.abspath(os.path.join(root, fname))
 
                 # 计算相对路径，用于分类
                 rel_path = os.path.relpath(root, src_root)
@@ -484,12 +494,12 @@ class WindowsInstaller:
                 continue
             for root, dirs, files in os.walk(src_root):
                 for fname in files:
-                    if InstallConfig.is_skip_file(fname):
+                    fpath = os.path.join(root, fname)
+                    fpath = os.path.abspath(fpath)
+                    if InstallConfig.is_skip_path(fpath):
                         continue
                     if filter_names is not None and os.path.splitext(fname)[0] not in filter_names:
                         continue
-                    fpath = os.path.join(root, fname)
-                    fpath = os.path.abspath(fpath)
 
                     self.create_file(fpath)
 
@@ -661,12 +671,12 @@ def install_for_unix(python, extra_roots: Optional[List[str]] = None, filter_nam
             for fname in files:
                 if not is_script_file(fname):
                     continue
-                if InstallConfig.is_skip_file(fname):
+                fpath = os.path.join(root, fname)
+                fpath = os.path.abspath(fpath)
+                if InstallConfig.is_skip_path(fpath):
                     continue
                 if filter_names is not None and os.path.splitext(fname)[0] not in filter_names:
                     continue
-                fpath = os.path.join(root, fname)
-                fpath = os.path.abspath(fpath)
                 name, ext = os.path.splitext(fname)
                 expected_names.add(name)
 

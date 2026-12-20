@@ -1,35 +1,36 @@
 #!/usr/bin/env python3
 """单元测试 — duck-server"""
 
+import io
 import os
 import sys
 import json
 import time
 import http.client
 import socket
+import subprocess
 import unittest
 import tempfile
 import threading
-from http.server import HTTPServer
+from types import SimpleNamespace
 from unittest import mock
 
 PROJECT_ROOT = os.path.normpath(
     os.path.join(os.path.dirname(__file__), "..", "..")
 )
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 WEB_TOOLS_DIR = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
-if WEB_TOOLS_DIR not in sys.path:
-    sys.path.insert(0, WEB_TOOLS_DIR)
 
-# 服务端实现已迁移到 server/，直接加载实现模块（而非兼容入口）
-from server import duck_server as ds
+# 服务端实现已迁入 duck_utils.server，按标准包路径导入
+from duck_utils import webserver_util as ws  # noqa: E402
+from duck_utils.server import duck_server as ds  # noqa: E402
 
 Request = ds.Request
 BaseBizHandler = ds.BaseBizHandler
-APIResponse = ds.APIResponse
 DuckRequestHandler = ds.DuckRequestHandler
 DuckServer = ds.DuckServer
 create_server = ds.create_server
-_register_example_routes = ds._register_example_routes
 DEFAULT_HOST = ds.DEFAULT_HOST
 DEFAULT_PORT = ds.DEFAULT_PORT
 PORT_ENV_VAR = ds.PORT_ENV_VAR
@@ -86,7 +87,6 @@ class TestResolvePort(unittest.TestCase):
         self.assertEqual(resolve_port(3000), 3000)
 
     def test_explicit_zero_wins_over_env(self) -> None:
-        # 只要显式传入就算"参数指定"，取值合法性交由调用方判断
         os.environ[PORT_ENV_VAR] = "4000"
         self.assertEqual(resolve_port(0), 0)
 
@@ -131,6 +131,12 @@ class TestMainPortPriority(unittest.TestCase):
         server_cls = self._run_main(["duck-server.py", "--port", "3000"])
         self.assertEqual(server_cls.call_args.kwargs["port"], 3000)
 
+    def test_main_uses_web_tools_handler(self) -> None:
+        server_cls = self._run_main(["duck-server.py"])
+        self.assertIs(
+            server_cls.call_args.kwargs["handler_class"], ds.WebToolsRequestHandler
+        )
+
 
 class TestDuckServer(unittest.TestCase):
     def test_default_host_port(self):
@@ -165,6 +171,10 @@ class TestDuckServer(unittest.TestCase):
         srv.stop()
         self.assertFalse(srv.is_running)
 
+    def test_custom_handler_class(self):
+        srv = DuckServer(handler_class=ds.WebToolsRequestHandler)
+        self.assertIs(srv.handler_class, ds.WebToolsRequestHandler)
+
 
 class TestDuckServerStartStop(unittest.TestCase):
     def setUp(self):
@@ -194,12 +204,12 @@ class TestDuckServerStartStop(unittest.TestCase):
         self.assertFalse(self.srv.is_running)
 
     def test_start_stop_multiple_times(self):
-        thread = self.srv.start_in_thread()
+        self.srv.start_in_thread()
         time.sleep(0.05)
         self.srv.stop()
         self.assertFalse(self.srv.is_running)
 
-        thread2 = self.srv.start_in_thread()
+        self.srv.start_in_thread()
         time.sleep(0.05)
         self.assertTrue(self.srv.is_running)
         self.srv.stop()
@@ -288,51 +298,15 @@ class TestDuckRequestHandlerClassVars(unittest.TestCase):
             ["http://localhost:3000"],
         )
 
-
-class TestExampleRoutes(unittest.TestCase):
-    def setUp(self):
-        self._saved_routes = DuckRequestHandler.CUSTOM_ROUTES.copy()
-
-    def tearDown(self):
-        DuckRequestHandler.CUSTOM_ROUTES = self._saved_routes
-
-    def test_register_example_routes(self):
-        _register_example_routes()
-        self.assertIn("/api/status", DuckRequestHandler.CUSTOM_ROUTES)
-        self.assertIn("/api/info", DuckRequestHandler.CUSTOM_ROUTES)
-
-    def test_status_handler_returns_api_response(self):
-        _register_example_routes()
-        handler_cls = DuckRequestHandler.CUSTOM_ROUTES["/api/status"]
-        handler = handler_cls()
-        req = Request("/api/status", {}, b"", "GET", {}, ("127.0.0.1", 0))
-        result = handler.do_GET(req)
-        self.assertIsInstance(result, APIResponse)
-        self.assertEqual(result.code, 0)
-        data = result.data
-        self.assertEqual(data.get("status"), "ok")
-        self.assertIn("time", data)
-        self.assertIn("version", data)
-
-    def test_status_handler_post(self):
-        _register_example_routes()
-        handler_cls = DuckRequestHandler.CUSTOM_ROUTES["/api/status"]
-        handler = handler_cls()
-        req = Request("/api/status", {}, b'{"foo":"bar"}', "POST", {}, ("127.0.0.1", 0))
-        result = handler.do_POST(req)
-        self.assertIsInstance(result, APIResponse)
-        data = result.data
-        self.assertEqual(data.get("method"), "POST")
-        self.assertEqual(data.get("received"), {"foo": "bar"})
-
-    def test_info_handler_returns_api_response(self):
-        _register_example_routes()
-        handler_cls = DuckRequestHandler.CUSTOM_ROUTES["/api/info"]
-        handler = handler_cls()
-        req = Request("/api/info", {}, b"", "GET", {}, ("127.0.0.1", 0))
-        result = handler.do_GET(req)
-        self.assertIsInstance(result, APIResponse)
-        self.assertEqual(result.data.get("name"), "Duck Server")
+    def test_command_cgi_route_constants(self):
+        self.assertEqual(DuckRequestHandler.COMMAND_CGI_PATH, "/api/run_shell")
+        self.assertEqual(
+            DuckRequestHandler.COMMAND_CGI_MODULE, "duck_utils.command_cgi_util"
+        )
+        self.assertEqual(DuckRequestHandler.SCRIPT_CGI_PREFIX, "/api/cgi-bin/")
+        self.assertEqual(DuckRequestHandler.SCRIPT_CGI_DIR, "cgi-bin")
+        self.assertIn("/api/run_shell", DuckRequestHandler.SCRIPT_ALIASES)
+        self.assertEqual(DuckRequestHandler.SCRIPT_ALIASES["/api/run_shell"], "run_shell.py")
 
 
 class TestCreateServer(unittest.TestCase):
@@ -365,42 +339,149 @@ class TestHandleCustomRoute(unittest.TestCase):
         self.assertFalse(result)
 
 
-class TestServerErrorHandling(unittest.TestCase):
-    def setUp(self):
-        self._saved_routes = DuckRequestHandler.CUSTOM_ROUTES.copy()
+class TestCgiDispatch(unittest.TestCase):
+    """CGI 模式：路由只负责派发，业务执行全部在独立 CGI 进程中。"""
 
-    def tearDown(self):
-        DuckRequestHandler.CUSTOM_ROUTES = self._saved_routes
-
-    def _instance(self):
+    def _instance(self, path: str = "/api/run_shell?command=abc"):
         instance = DuckRequestHandler.__new__(DuckRequestHandler)
-        instance.path = "/api/boom"
-        instance.headers = {}
-        instance.client_address = ("127.0.0.1", 14081)
-        instance.command = "GET"
+        setattr(instance, "path", path)
+        setattr(instance, "headers", {})
+        setattr(instance, "client_address", ("127.0.0.1", 14081))
+        setattr(instance, "server", SimpleNamespace(server_port=8123))
+        setattr(instance, "directory", ds.WEB_TOOLS_ROOT)
+        setattr(instance, "rfile", io.BytesIO(b""))
+        setattr(instance, "wfile", io.BytesIO())
         return instance
 
-    def test_client_disconnect_is_ignored(self):
-        class Disconnect(BaseBizHandler):
-            def do_GET(self, request):
-                raise ConnectionAbortedError("client closed")
+    def test_parse_cgi_output(self):
+        raw = (
+            b"Status: 201 Created\r\n"
+            b"Content-Type: application/json\r\n"
+            b"X-Test: yes\r\n\r\n"
+            b'{"ok":true}'
+        )
+        status, headers, body = ds.parse_cgi_output(raw)
+        self.assertEqual(status, 201)
+        self.assertEqual(headers, {
+            "Content-Type": "application/json",
+            "X-Test": "yes",
+        })
+        self.assertEqual(body, b'{"ok":true}')
 
-        DuckRequestHandler.CUSTOM_ROUTES = {"/api/boom": Disconnect}
+    def test_parse_cgi_output_without_header_separator(self):
+        status, headers, body = ds.parse_cgi_output(b"garbage")
+        self.assertEqual(status, 500)
+        self.assertEqual(headers, {})
+        self.assertEqual(body, b"")
+
+    def test_invoke_cgi_passes_cgi_environment(self):
         instance = self._instance()
-        with mock.patch.object(instance, "send_error") as send_error:
-            self.assertTrue(DuckRequestHandler.handle_custom_route(instance, "GET"))
-            send_error.assert_not_called()
+        setattr(instance, "headers", {"Host": "localhost:8123", "Content-Type": "text/plain"})
+        fake_proc = SimpleNamespace(
+            stdout=b"Status: 200 OK\r\nContent-Type: application/json\r\n\r\n{}",
+            stderr=b"",
+            returncode=0,
+        )
+        with mock.patch.object(ws.subprocess, "run", return_value=fake_proc) as run:
+            status, _headers, body = instance._invoke_cgi(
+                "duck_utils.command_cgi_util", "/api/run_shell", "command=abc", "POST", b"hi"
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"{}")
+        kwargs = run.call_args.kwargs
+        self.assertEqual(kwargs["cwd"], ds.WEB_TOOLS_ROOT)
+        self.assertEqual(kwargs["input"], b"hi")
+        self.assertIs(kwargs["shell"], False)
+        self.assertEqual(run.call_args.args[0][:2], [sys.executable, "-m"])
+        env = kwargs["env"]
+        self.assertEqual(env["REQUEST_METHOD"], "POST")
+        self.assertEqual(env["PATH_INFO"], "/api/run_shell")
+        self.assertEqual(env["QUERY_STRING"], "command=abc")
+        self.assertEqual(env["CONTENT_LENGTH"], "2")
+        self.assertEqual(env["REMOTE_ADDR"], "127.0.0.1")
+        self.assertEqual(env["GATEWAY_INTERFACE"], "CGI/1.1")
+        self.assertIn("duck-rush", env["PYTHONPATH"])
 
-    def test_generic_error_uses_ascii_reason(self):
-        class Boom(BaseBizHandler):
-            def do_GET(self, request):
-                raise ValueError("中文错误")
-
-        DuckRequestHandler.CUSTOM_ROUTES = {"/api/boom": Boom}
+    def test_invoke_cgi_timeout_and_failure(self):
         instance = self._instance()
-        with mock.patch.object(instance, "send_error") as send_error:
-            DuckRequestHandler.handle_custom_route(instance, "GET")
-            send_error.assert_called_once_with(500, "Internal Server Error")
+        with mock.patch.object(
+            ws.subprocess, "run",
+            side_effect=subprocess.TimeoutExpired(cmd=["python"], timeout=1),
+        ):
+            status, _headers, body = instance._invoke_cgi("m", "/api/run_shell", "", "GET", b"")
+        self.assertEqual(status, 504)
+        self.assertIn(b"timeout", body)
+
+        with mock.patch.object(ws.subprocess, "run", side_effect=OSError("boom")):
+            status, _headers, _body = instance._invoke_cgi("m", "/api/run_shell", "", "GET", b"")
+        self.assertEqual(status, 500)
+
+    def test_handle_custom_route_writes_cgi_response(self):
+        instance = self._instance()
+        with mock.patch.object(
+            instance, "_invoke_script",
+            return_value=(200, {"Content-Type": "application/json"}, b'{"ok":1}'),
+        ) as invoke, \
+                mock.patch.object(instance, "send_response"), \
+                mock.patch.object(instance, "send_header") as send_header, \
+                mock.patch.object(instance, "end_headers"):
+            handled = DuckRequestHandler.handle_custom_route(instance, "GET")
+        self.assertTrue(handled)
+        args = invoke.call_args.args
+        self.assertTrue(args[0].endswith("cgi-bin" + os.sep + "run_shell.py"))
+        self.assertEqual(args[1], "/api/run_shell")
+        self.assertEqual(args[3], "command=abc")
+        send_header.assert_any_call("Content-Type", "application/json")
+        self.assertEqual(instance.wfile.getvalue(), b'{"ok":1}')
+
+    def test_resolve_script_path_valid(self):
+        instance = self._instance(path="/api/cgi-bin/md_browse.py?dir=x")
+        resolved = DuckRequestHandler._resolve_script_path(instance, "/api/cgi-bin/md_browse.py")
+        self.assertIsNotNone(resolved)
+        script_path, script_name = resolved
+        self.assertTrue(script_path.endswith("cgi-bin" + os.sep + "md_browse.py"))
+        self.assertEqual(script_name, "/api/cgi-bin/md_browse.py")
+
+    def test_resolve_script_path_alias(self):
+        instance = self._instance(path="/api/run_shell?command=abc")
+        resolved = DuckRequestHandler._resolve_script_path(instance, "/api/run_shell")
+        self.assertIsNotNone(resolved)
+        self.assertTrue(resolved[0].endswith("cgi-bin" + os.sep + "run_shell.py"))
+        self.assertEqual(resolved[1], "/api/run_shell")
+
+    def test_resolve_script_path_rejects_traversal(self):
+        instance = self._instance()
+        for bad in (
+            "/api/cgi-bin/../duck-server.py",
+            "/api/cgi-bin/nested/md_browse.py",
+            "/api/cgi-bin/no_such.py",
+            "/api/cgi-bin/md_browse.txt",
+            "/api/other/md_browse.py",
+        ):
+            self.assertIsNone(
+                DuckRequestHandler._resolve_script_path(instance, bad), bad
+            )
+
+    def test_invoke_script_uses_shell_false(self):
+        instance = self._instance(path="/api/cgi-bin/md_browse.py?dir=x")
+        fake_proc = SimpleNamespace(
+            stdout=b"Status: 200 OK\r\nContent-Type: application/json\r\n\r\n{}",
+            stderr=b"", returncode=0,
+        )
+        script_path = os.path.join(ds.WEB_TOOLS_ROOT, "cgi-bin", "md_browse.py")
+        with mock.patch.object(ws.subprocess, "run", return_value=fake_proc) as run:
+            status, _headers, body = instance._invoke_script(
+                script_path, "/api/cgi-bin/md_browse.py",
+                "/api/cgi-bin/md_browse.py", "dir=x", "GET", b"",
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"{}")
+        kwargs = run.call_args.kwargs
+        self.assertIs(kwargs["shell"], False)
+        self.assertEqual(run.call_args.args[0], [sys.executable, script_path])
+        env = kwargs["env"]
+        self.assertEqual(env["SCRIPT_NAME"], "/api/cgi-bin/md_browse.py")
+        self.assertEqual(env["QUERY_STRING"], "dir=x")
 
     def test_safe_reason_phrase(self):
         self.assertEqual(ds.safe_reason_phrase(None), "")
@@ -433,7 +514,10 @@ class TestCacheBusting(unittest.TestCase):
     def test_html_response_injects_ts(self):
         old_cwd = os.getcwd()
         port = _free_port()
-        srv = DuckServer(port=port, host="127.0.0.1", directory=WEB_TOOLS_DIR)
+        srv = DuckServer(
+            port=port, host="127.0.0.1", directory=WEB_TOOLS_DIR,
+            handler_class=ds.WebToolsRequestHandler,
+        )
         try:
             srv.start_in_thread()
             for _ in range(50):

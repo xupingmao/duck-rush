@@ -12,7 +12,8 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 - `duck_rush/duck.py` — CLI入口，按名称匹配并执行各脚本
 - `duck_rush/web-tools/` — 独立Web工具中心，入口 `index.html`
 - `duck_rush/gui-tools/floatbar/` — tkinter浮动工具栏
-- `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`sqlite_util`），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
+- `duck_utils/` — 独立共享工具包（`fs_util`、`os_util`、`sqlite_util`、`server/` 等），由 `install.py` 安装到本地，脚本通过 `import duck_utils` 使用
+- `scripts/` — 开发运维脚本：`run_tests.py`（统一测试入口）、`update_duck_utils.py`（更新已安装的 duck_utils）
 - `config/requirements.txt` — Python依赖（termcolor, fire, chardet, xlwt, xlrd）
 - `install.py` — 构建/安装编排脚本（**无其他构建系统**）
 - `lib/` — 第三方库
@@ -29,6 +30,8 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 | 命令 | 说明 |
 |------|------|
 | `python install.py` | 安装全部（pip install 依赖 → 安装 duck_utils 包 → 生成包装器 → 索引采集） |
+| `python scripts/update_duck_utils.py` | 把最新 `duck_utils` 源码构建成 egg 并覆盖安装（含内容一致性校验） |
+| `python scripts/update_duck_utils.py --check` | 只检查已安装 egg 是否为最新源码，不改动任何文件 |
 | `python scripts/run_tests.py` | 运行全量测试（pytest + coverage，含 JS 的 node 测试） |
 | `python duck_rush/duck.py list` | 列出所有已注册命令 |
 | `python duck_rush/web-tools/duck-web-tools.py` | 启动Web工具（file:// 或 HTTP :8000） |
@@ -51,6 +54,11 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 
 ## 开发注意事项
 
+- **更新 duck_utils 安装态**：修改 `duck_utils/` 下源码后，已安装的命令仍会加载旧 egg。
+  执行 `python scripts/update_duck_utils.py` 更新：它构建 egg 后**直接覆盖**同名文件（不删除旧 egg，
+  避免安全策略拦截删除导致"看似安装成功但代码没更新"），并校验 import 来源与源码内容一致。
+  常用参数：`--check` 只检查是否已最新、`--python PATH` 更新指定解释器、`--system` 同时更新系统 Python、
+  `--dry-run` 只打印计划。
 - **安装后入口**：每个 `.py` 脚本被包装为独立命令，统一安装到 `~/.duck-rush/bin`
   （Win: `~/.duck-rush/bin/*.bat`，Unix: `~/.duck-rush/bin/*` 无扩展名），
   该目录已在安装时加入 PATH，可直接以命令名调用（如 `duck-cat`）。

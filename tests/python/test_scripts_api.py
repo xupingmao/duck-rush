@@ -15,12 +15,11 @@ from typing import Any, Dict
 from unittest import mock
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
-WEB_TOOLS_DIR = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools")
-if WEB_TOOLS_DIR not in sys.path:
-    sys.path.insert(0, WEB_TOOLS_DIR)
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
-from server import duck_server as ds
-from server import scripts_api as api
+from duck_utils.server import api_cli_util as cli  # noqa: E402
+from duck_utils.server import scripts_api as api  # noqa: E402
 
 
 def has_lupa() -> bool:
@@ -272,9 +271,9 @@ class RuntimeInfoTest(unittest.TestCase):
 
 
 class RouteRegistrationTest(unittest.TestCase):
-    def test_routes_registered_in_core(self) -> None:
-        ds._register_core_routes()
-        routes = ds.DuckRequestHandler.CUSTOM_ROUTES
+    def test_routes_available_in_command_shim(self) -> None:
+        """业务路由统一由命令 shim 提供，不再注册到 HTTP 服务器类上。"""
+        handlers = cli.get_handlers()
         for path in (
             "/api/scripts/files",
             "/api/scripts/file",
@@ -282,7 +281,7 @@ class RouteRegistrationTest(unittest.TestCase):
             "/api/scripts/run",
             "/api/scripts/rename",
         ):
-            self.assertIn(path, routes)
+            self.assertIn(path, handlers)
 
 
 if __name__ == "__main__":

@@ -460,20 +460,7 @@
         }
 
         function apiRequest(path, params, options) {
-            var url = path;
-            if (params) {
-                url += '?' + Object.keys(params).map(function (key) {
-                    return encodeURIComponent(key) + '=' + encodeURIComponent(params[key]);
-                }).join('&');
-            }
-            return fetch(url, options || {}).then(function (response) {
-                return response.json().then(function (body) {
-                    if (!response.ok || (body && body.code)) {
-                        throw new Error((body && body.message) || ('请求失败: ' + response.status));
-                    }
-                    return body.data;
-                });
-            });
+            return window.DuckCgi.apiRequest(path, params, options);
         }
 
         function closeFile() {

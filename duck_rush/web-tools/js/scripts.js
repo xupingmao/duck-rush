@@ -122,31 +122,17 @@
         dom.notice.textContent = message;
     }
 
-    function apiUrl(path, query) {
-        var url = path;
-        if (query) {
-            url += "?" + new URLSearchParams(query).toString();
-        }
-        return url;
-    }
-
-    function apiFetch(url, options) {
-        return fetch(url, options).then(function (response) {
-            return response.json().then(function (payload) {
-                if (!response.ok || payload.code !== 0) {
-                    throw new Error(payload.message || ("HTTP " + response.status));
-                }
-                return payload.data;
-            });
+    function apiFetch(path, query, body, method) {
+        return window.DuckCgi.call({
+            path: path,
+            method: method || "GET",
+            query: query || {},
+            body: body === undefined ? null : body
         });
     }
 
     function postJson(path, body) {
-        return apiFetch(path, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body)
-        });
+        return apiFetch(path, null, body, "POST");
     }
 
     function currentTheme() {
@@ -311,7 +297,7 @@
         if (!isHttp) {
             return Promise.resolve();
         }
-        return apiFetch(apiUrl("/api/scripts/files", { lang: lang })).then(function (data) {
+        return apiFetch("/api/scripts/files", { lang: lang }).then(function (data) {
             files = data.files || [];
             dom.storagePath.textContent = "存储目录：" + data.dir;
             if (data.runtime && data.runtime.available === false) {
@@ -343,7 +329,7 @@
     }
 
     function openFile(name) {
-        return apiFetch(apiUrl("/api/scripts/file", { lang: lang, name: name })).then(function (data) {
+        return apiFetch("/api/scripts/file", { lang: lang, name: name }).then(function (data) {
             var draftKey = "draft:" + data.name;
             var draft = getLocal(draftKey, null);
             currentFile = data.name;
@@ -458,9 +444,7 @@
         if (!window.confirm("确定删除脚本 " + name + " 吗？")) {
             return;
         }
-        apiFetch(apiUrl("/api/scripts/file", { lang: lang, name: name }), {
-            method: "DELETE"
-        }).then(function () {
+        apiFetch("/api/scripts/file", { lang: lang, name: name }, null, "DELETE").then(function () {
             removeLocal("draft:" + name);
             if (currentFile === name) {
                 currentFile = null;
