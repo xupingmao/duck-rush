@@ -20,7 +20,8 @@
   纯离线匹配, 不调用 LLM、不联网。支持中文、拼音与中英文同义词
   (如 磁盘≈硬盘、delete≈remove), 脚本也可用 @synonym 声明自己的同义词。
   索引保存在 ~/.duck-rush/data/duck-find-cmd/catalog.json, 新增命令后可用
-  --refresh 更新 (同义词表在查询时展开, 改同义词无需重建索引)。
+  --refresh 更新。同义词表在仓库 config/synonyms.jsonl (JSONL, 每行一组),
+  查询时展开 (改词表无需重建索引); 可用 DUCK_SYNONYMS_FILE 指向自定义词表。
   找到结果退出码为 0, 无结果或参数错误为 1。
 """
 import argparse

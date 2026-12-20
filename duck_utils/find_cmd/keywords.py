@@ -7,7 +7,7 @@
 
 新命令可在对应脚本的 docstring 中加 `@keyword k1 k2` 或 `@synonym s1 s2`,
 索引构建时会自动读取; 这张表主要用来覆盖没有 docstring 的老脚本。查询时还会
-展开 synonyms.py 中的全局同义词表 (改同义词无需重建索引)。
+展开 config/synonyms.jsonl 中的全局同义词表 (改同义词无需重建索引)。
 """
 from typing import Dict, List
 

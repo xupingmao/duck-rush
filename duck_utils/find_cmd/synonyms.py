@@ -1,53 +1,72 @@
 # -*- coding: utf-8 -*-
 """duck-find-cmd 的同义词表。
 
+词表放在仓库 config/synonyms.jsonl, JSONL 格式: 每行一个 JSON 数组, 表示
+一组互为同义的词 (中英文混排, 组内任意两词互为同义词)。编辑词表后无需改
+代码或重建索引, 下次查询即生效 (同义词在查询时展开)。
+
 查询词与命令名/别名做精确匹配之外, 还会检查同义词: 例如用户说 `删除`,
 而命令只声明了 `remove` 别名时, 依然能够命中。同义词命中的权重低于直接
 命中, 也不计入"全部关键词命中"奖励, 避免把无关命令一起捞出来。
 
-同义词组为中英文混排, 组内任意两词互为同义词。新增同义词直接往
-SYNONYM_GROUPS 里加一组即可, 无需重建索引 (同义词在查询时展开)。
+可用环境变量 DUCK_SYNONYMS_FILE 指定另一个词表文件 (覆盖仓库默认文件),
+便于用户自定义或测试。
 """
+import json
+import os
+import sys
 from typing import Dict, List, Optional, Set
 
-# 精选的常用同义词组; 词表过宽会放大误命中, 新增时请保持组内语义紧凑。
-SYNONYM_GROUPS: List[List[str]] = [
-    ["clean", "clear", "purge", "tidy", "清理", "清除", "清扫", "打扫"],
-    ["delete", "remove", "rm", "del", "删除", "移除", "删掉", "删"],
-    ["disk", "drive", "storage", "volume", "磁盘", "硬盘", "存储"],
-    ["space", "usage", "occupy", "空间", "占用", "容量"],
-    ["junk", "garbage", "trash", "rubbish", "cache", "temp", "垃圾", "废物", "缓存", "临时"],
-    ["duplicate", "dup", "重复", "副本", "去重"],
-    ["find", "search", "seek", "lookup", "locate", "查找", "搜索", "寻找", "检索", "找"],
-    ["list", "enumerate", "列出", "列举"],
-    ["convert", "transform", "change", "转换", "转化", "转"],
-    ["compress", "zip", "archive", "压缩", "打包", "归档"],
-    ["extract", "unzip", "decompress", "解压", "解包"],
-    ["download", "fetch", "下载", "抓取"],
-    ["open", "launch", "打开", "启动"],
-    ["copy", "cp", "复制", "拷贝"],
-    ["rename", "重命名", "改名"],
-    ["encode", "encoding", "charset", "编码", "转码", "字符集"],
-    ["time", "timestamp", "date", "时间", "时间戳", "日期"],
-    ["calculate", "compute", "calc", "math", "计算", "算术", "运算"],
-    ["translate", "翻译", "译"],
-    ["port", "端口"],
-    ["network", "net", "网络"],
-    ["file", "files", "文件"],
-    ["directory", "folder", "dir", "目录", "文件夹"],
-    ["video", "视频", "影片"],
-    ["image", "photo", "picture", "图片", "照片", "图像"],
-    ["help", "usage", "帮助", "说明"],
-    ["favorite", "bookmark", "收藏", "书签"],
-    ["count", "statistics", "stats", "统计", "计数"],
-    ["fix", "repair", "修复", "修理"],
-    ["sort", "order", "排序", "排列"],
-    ["filter", "过滤", "筛选"],
-    ["split", "分割", "切分"],
-    ["merge", "combine", "合并", "拼接"],
-    ["line", "lines", "行"],
-    ["history", "历史", "记录"],
-]
+from duck_utils.find_cmd.catalog import get_repo_root
+
+SYNONYM_FILENAME = "synonyms.jsonl"
+SYNONYM_ENV_VAR = "DUCK_SYNONYMS_FILE"
+
+
+def get_synonyms_path() -> str:
+    """返回词表路径: 环境变量 DUCK_SYNONYMS_FILE 优先, 否则用仓库 config/。"""
+    override = os.environ.get(SYNONYM_ENV_VAR)
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+    return os.path.join(get_repo_root(), "config", SYNONYM_FILENAME)
+
+
+def load_synonym_groups(path: Optional[str] = None) -> List[List[str]]:
+    """从 JSONL 词表读取同义词组: 每行一个 JSON 数组。
+
+    空行跳过; 无法解析或非数组的行跳过并写 stderr (不中断其余行); 组内只
+    保留非空字符串, 空组丢弃。文件缺失或没有有效行时返回空列表。
+    """
+    target = path or get_synonyms_path()
+    try:
+        with open(target, "r", encoding="utf-8") as fp:
+            lines = fp.readlines()
+    except OSError as ex:
+        sys.stderr.write("同义词词表无法读取, 按空词表处理: %s (%s)\n" % (target, ex))
+        return []
+    groups: List[List[str]] = []
+    for lineno, line in enumerate(lines, 1):
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            item = json.loads(text)
+        except ValueError as ex:
+            sys.stderr.write("同义词词表第 %d 行无法解析, 已跳过: %s (%s)\n"
+                             % (lineno, target, ex))
+            continue
+        if not isinstance(item, list):
+            sys.stderr.write("同义词词表第 %d 行不是数组, 已跳过: %s\n" % (lineno, target))
+            continue
+        group = [str(word) for word in item if isinstance(word, str) and word.strip()]
+        if group:
+            groups.append(group)
+    return groups
+
+
+# 精选的常用同义词组在 config/synonyms.jsonl 中维护; 词表过宽会放大误命中,
+# 新增时请保持组内语义紧凑。
+SYNONYM_GROUPS: List[List[str]] = load_synonym_groups()
 
 
 def build_synonym_map(groups: Optional[List[List[str]]] = None) -> Dict[str, Set[str]]:

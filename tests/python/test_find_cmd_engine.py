@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 """duck-find-cmd 匹配引擎与索引构建逻辑的单元测试 (仅依赖标准库)。"""
+import io
+import json
 import os
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr
 from typing import List, Optional
+from unittest.mock import patch
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if PROJECT_ROOT not in sys.path:
@@ -11,7 +16,14 @@ if PROJECT_ROOT not in sys.path:
 
 from duck_utils.find_cmd.catalog import CommandRecord, build_keywords, clean_desc
 from duck_utils.find_cmd.engine import _pinyin, search, tokenize_query
-from duck_utils.find_cmd.synonyms import build_synonym_map, get_synonyms
+from duck_utils.find_cmd.synonyms import (
+    SYNONYM_ENV_VAR,
+    SYNONYM_FILENAME,
+    build_synonym_map,
+    get_synonyms,
+    get_synonyms_path,
+    load_synonym_groups,
+)
 
 
 def make_record(name: str, keywords: Optional[List[str]] = None,
@@ -155,6 +167,75 @@ class SynonymTest(unittest.TestCase):
 
     def test_synonym_does_not_match_unrelated_word(self) -> None:
         self.assertEqual([], search("banana", COMMANDS))
+
+
+class SynonymConfigTest(unittest.TestCase):
+
+    def test_default_config_file_is_loaded(self) -> None:
+        path = get_synonyms_path()
+        self.assertEqual(SYNONYM_FILENAME, os.path.basename(path))
+        self.assertTrue(os.path.isfile(path), path)
+        groups = load_synonym_groups()
+        self.assertTrue(groups)
+        self.assertTrue(any("disk" in group and "硬盘" in group for group in groups))
+        self.assertIn("硬盘", get_synonyms("disk"))
+
+    def test_load_custom_groups_from_jsonl_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "my-synonyms.jsonl")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write('["alpha","beta"]\n["gamma","delta"]\n')
+            groups = load_synonym_groups(path)
+        self.assertEqual([["alpha", "beta"], ["gamma", "delta"]], groups)
+
+    def test_jsonl_ignores_blank_lines_and_keeps_valid_ones(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "blank.jsonl")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write('\n["alpha","beta"]\n\n["gamma","delta"]\n')
+            groups = load_synonym_groups(path)
+        self.assertEqual([["alpha", "beta"], ["gamma", "delta"]], groups)
+
+    def test_bad_jsonl_lines_are_skipped_with_warning(self) -> None:
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(err):
+            path = os.path.join(tmp, "mixed.jsonl")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write('{ not json\n["alpha","beta"]\n{"groups":[]}\n')
+            groups = load_synonym_groups(path)
+        self.assertEqual([["alpha", "beta"]], groups)
+        self.assertIn("第 1 行无法解析", err.getvalue())
+        self.assertIn("第 3 行不是数组", err.getvalue())
+
+    def test_load_skips_empty_and_non_string_words(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "words.jsonl")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write(json.dumps(["  alpha  ", "", 3, "beta"]) + "\n[]\n")
+            groups = load_synonym_groups(path)
+        self.assertEqual([["  alpha  ", "beta"]], groups)
+
+    def test_missing_file_returns_empty(self) -> None:
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(err):
+            groups = load_synonym_groups(os.path.join(tmp, "missing.jsonl"))
+        self.assertEqual([], groups)
+        self.assertIn("按空词表处理", err.getvalue())
+
+    def test_env_override_path(self) -> None:
+        custom = "~/custom-synonyms.jsonl"
+        with patch.dict(os.environ, {SYNONYM_ENV_VAR: custom}):
+            path = get_synonyms_path()
+        self.assertEqual(os.path.abspath(os.path.expanduser(custom)), path)
+
+    def test_env_override_affects_default_load(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "custom.jsonl")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write('["foo","bar"]\n')
+            with patch.dict(os.environ, {SYNONYM_ENV_VAR: path}):
+                groups = load_synonym_groups()
+        self.assertEqual([["foo", "bar"]], groups)
 
 
 class CatalogHelperTest(unittest.TestCase):
