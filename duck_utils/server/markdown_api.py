@@ -2,7 +2,7 @@
 """兼容转发层：原 Markdown 业务模块已拆分。
 
 - 公共能力（路径校验、编码探测、响应构造、处理器基类）在 ``duck_utils.markdown_util``；
-- 各接口处理器与业务函数在同级的 ``web-tools/cgi-bin/md_*.py`` 脚本中；
+- 各接口处理器与业务函数在同级的 ``web-tools/wsgi/md_*.py`` 脚本中；
 - 本模块只保留旧名字与 ``HANDLERS`` 映射，供既有 CLI / 测试导入方使用。
 """
 
@@ -18,14 +18,16 @@ from duck_utils.markdown_util import (  # noqa: F401
     write_text_file,
 )
 
-# CGI 脚本仍在 web-tools/cgi-bin/；从源码布局推导，安装后可用环境变量覆盖
+# WSGI 脚本在 web-tools/wsgi/；从源码布局推导，安装后可用环境变量覆盖。
+# 兼容旧变量名 DUCK_WEB_TOOLS_CGI_DIR。
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CGI_DIR = str(
-    os.environ.get("DUCK_WEB_TOOLS_CGI_DIR")
-    or os.path.join(_REPO_ROOT, "duck_rush", "web-tools", "cgi-bin")
+    os.environ.get("DUCK_WEB_TOOLS_WSGI_DIR")
+    or os.environ.get("DUCK_WEB_TOOLS_CGI_DIR")
+    or os.path.join(_REPO_ROOT, "duck_rush", "web-tools", "wsgi")
 )
 if not os.path.isdir(_CGI_DIR):
-    _CGI_DIR = os.path.join(os.getcwd(), "cgi-bin")
+    _CGI_DIR = os.path.join(os.getcwd(), "wsgi")
 
 # 旧名字 -> (脚本名, 脚本内的名字)
 _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
@@ -60,7 +62,7 @@ _MODULES: Dict[str, Any] = {}
 
 
 def load_script(name: str) -> Any:
-    """按文件名加载 cgi-bin 脚本（目录名带连字符，不能用常规 import）。"""
+    """按文件名加载 wsgi 脚本（目录名带连字符，不能用常规 import）。"""
     module = _MODULES.get(name)
     if module is not None:
         return module

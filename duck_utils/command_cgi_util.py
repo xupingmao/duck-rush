@@ -174,28 +174,33 @@ def build_api_result(outcome: CommandOutcome) -> ApiResult:
     return ApiResult.ok(data=parse_stdout(outcome.stdout))
 
 
+def execute_command_request(
+    env: Dict[str, str], inline_runner: Optional[InlineRunner] = None
+) -> ApiResult:
+    """纯逻辑：从环境变量还原命令并执行，返回统一结果（无 IO）。
+
+    供 CGI 入口与 WSGI app 共用，避免两处重复校验/执行逻辑。
+    """
+    query = parse_query(str(env.get("QUERY_STRING", "") or ""))
+    host = str(env.get("REMOTE_ADDR", "") or "")
+
+    if host not in ALLOWED_CLIENT_HOSTS:
+        return ApiResult.error("仅允许本机访问", code="403")
+    try:
+        command = decode_command(query.get(COMMAND_PARAM, ""))
+    except ValueError as exc:
+        return ApiResult.error(str(exc), code="400")
+    outcome = run_command(command, resolve_timeout(env), inline_runner=inline_runner)
+    return build_api_result(outcome)
+
+
 def run_command_cgi(
     env: Optional[Dict[str, str]] = None,
     inline_runner: Optional[InlineRunner] = None,
 ) -> int:
     """CGI 主流程：还原请求 -> 执行命令 -> 输出统一结构。"""
     environ: Dict[str, str] = dict(os.environ if env is None else env)
-    query = parse_query(str(environ.get("QUERY_STRING", "") or ""))
-    host = str(environ.get("REMOTE_ADDR", "") or "")
-
-    if host not in ALLOWED_CLIENT_HOSTS:
-        result = ApiResult.error("仅允许本机访问", code="403")
-    else:
-        try:
-            command = decode_command(query.get(COMMAND_PARAM, ""))
-        except ValueError as exc:
-            result = ApiResult.error(str(exc), code="400")
-        else:
-            outcome = run_command(
-                command, resolve_timeout(environ), inline_runner=inline_runner
-            )
-            result = build_api_result(outcome)
-
+    result = execute_command_request(environ, inline_runner=inline_runner)
     body = json.dumps(result.to_dict(), ensure_ascii=False).encode("utf-8")
     write_cgi_output(200, {"Content-Type": "application/json; charset=utf-8"}, body)
     return 0

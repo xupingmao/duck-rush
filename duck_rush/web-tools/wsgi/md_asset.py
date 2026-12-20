@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CGI 脚本：/api/cgi-bin/md_asset.py?path=<path> —— 输出附件原始字节。
+"""WSGI 脚本：/api/wsgi/md_asset.py?path=<path> —— 输出附件原始字节。
 
 HTTP 服务仍保留 ``/api/md/asset`` 的二进制直出路由供 <img src> 使用；本脚本
 提供等价的 CGI 实现，便于脱离 HTTP 服务单独调用。
@@ -10,7 +10,7 @@ import os
 import sys
 from typing import Any
 
-from duck_utils.cgi_util import run_handler
+from duck_utils.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.markdown_util import (
     ALLOWED_CLIENT_HOSTS, MarkdownBaseHandler, normalize_path,
 )
@@ -42,5 +42,8 @@ class MarkdownAssetHandler(MarkdownBaseHandler):
             self._res.send_error(404, "File not found")
 
 
+
+app = make_app(MarkdownAssetHandler, "/api/md/asset")
+
 if __name__ == "__main__":
-    sys.exit(run_handler(MarkdownAssetHandler, "/api/md/asset"))
+    sys.exit(run_wsgi_cgi(app))

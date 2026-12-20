@@ -3,8 +3,9 @@
 
 能力：
 - 静态文件服务（含 HTML 静态资源 cache-bust 注入）与统一 CORS 响应；
-- ``/api/cgi-bin/<name>.py?<query>`` 脚本 CGI：按请求以 ``shell=False`` 直接
-  执行服务目录下的单个 Python 脚本，查询参数经 CGI 环境变量传入；
+- ``/api/wsgi/<name>.py?<query>`` 脚本 WSGI：每个 .py 一个 API，允许子目录
+  （``/api/wsgi/<group>/<name>.py`` 对应 ``<服务目录>/wsgi/<group>/<name>.py``）；
+  旧前缀 ``/api/cgi-bin/`` 仍兼容指向同一目录。查询参数经 WSGI environ 传入；
 - ``/api/run_shell?command=<base64>`` 通用命令 CGI：base64 命令交给独立 CGI
   进程执行（保留原能力，仅改路径）；
 - ``/api/*`` 自定义路由：只做白名单判定，业务处理交给按请求拉起的 CGI 进程；
@@ -41,8 +42,61 @@ DEFAULT_PORT: int = 8000
 PORT_ENV_VAR: str = "DUCK_SERVER_PORT"
 DEFAULT_HOST: str = "0.0.0.0"
 CGI_TIMEOUT_SECONDS: int = 60
+POOL_DISABLED_ENV_VAR: str = "DUCK_CGI_POOL"
+SCRIPT_IDLE_ENV_VAR: str = "DUCK_CGI_SCRIPT_IDLE"
+SCRIPT_MAX_ENV_VAR: str = "DUCK_CGI_SCRIPT_MAX"
 
 CgiModuleResolver = Callable[[str], Optional[str]]
+
+# worker 池单例（懒加载）：默认启用，设置 DUCK_CGI_POOL=0 可关闭并回退到
+# 每请求独立子进程的兼容路径。进程内执行把 CGI 延迟从数百毫秒降到毫秒级。
+_worker_pool: Optional[Any] = None
+_worker_pool_lock = threading.Lock()
+
+
+def get_worker_pool() -> Any:
+    """返回共享 worker 池；首次调用时按配置创建。"""
+    global _worker_pool
+    if os.environ.get(POOL_DISABLED_ENV_VAR, "").strip() in ("0", "false", "no"):
+        return None
+    if _worker_pool is None:
+        with _worker_pool_lock:
+            if _worker_pool is None:
+                from .cgi_worker_pool import CgiWorkerPool
+
+                try:
+                    idle_seconds = float(os.environ.get(SCRIPT_IDLE_ENV_VAR, "300"))
+                except ValueError:
+                    idle_seconds = 300.0
+                try:
+                    max_entries = int(os.environ.get(SCRIPT_MAX_ENV_VAR, "32"))
+                except ValueError:
+                    max_entries = 32
+                _worker_pool = CgiWorkerPool(
+                    workers=2,
+                    timeout=CGI_TIMEOUT_SECONDS,
+                    preload=["duck_utils.wsgi_util", "duck_utils.cgi_util",
+                             "duck_utils.markdown_util",
+                             "duck_utils.server.scripts_api",
+                             "duck_utils.command_cgi_util"],
+                    idle_seconds=idle_seconds,
+                    max_entries=max_entries,
+                )
+                log.info("WSGI worker 池已启动 (2 workers, idle=%ss, max=%s)",
+                         idle_seconds, max_entries)
+    return _worker_pool
+
+
+def shutdown_worker_pool() -> None:
+    """关闭共享 worker 池（服务停止时调用）。"""
+    global _worker_pool
+    with _worker_pool_lock:
+        if _worker_pool is not None:
+            try:
+                _worker_pool.shutdown()
+            except Exception:
+                log.exception("关闭 CGI worker 池失败")
+            _worker_pool = None
 
 
 class DualStackHTTPServer(HTTPServer):
@@ -211,13 +265,17 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
     # 通用命令 CGI：固定路径 + 固定入口模块，不依赖 CUSTOM_ROUTES
     COMMAND_CGI_PATH: ClassVar[str] = "/api/run_shell"
     COMMAND_CGI_MODULE: ClassVar[str] = "duck_utils.command_cgi_util"
-    # 脚本 CGI：/api/cgi-bin/<name>.py?<query> -> <服务目录>/cgi-bin/<name>.py
-    SCRIPT_CGI_PREFIX: ClassVar[str] = "/api/cgi-bin/"
-    SCRIPT_CGI_DIR: ClassVar[str] = "cgi-bin"
+    # 脚本 WSGI：/api/wsgi/<name>.py?<query> -> <服务目录>/wsgi/<name>.py
+    # 允许子目录：/api/wsgi/<group>/<name>.py -> wsgi/<group>/<name>.py
+    SCRIPT_CGI_PREFIX: ClassVar[str] = "/api/wsgi/"
+    # 兼容旧前缀：仍指向同一个 wsgi 目录，避免已有调用方失效
+    LEGACY_SCRIPT_CGI_PREFIXES: ClassVar[Tuple[str, ...]] = ("/api/cgi-bin/",)
+    SCRIPT_CGI_DIR: ClassVar[str] = "wsgi"
+    # 段名合法字符 + 以 .py 结尾；拒绝 . .. 空段与反斜杠，防路径穿越
     SCRIPT_NAME_RE: ClassVar["re.Pattern[str]"] = re.compile(
-        r"^[A-Za-z0-9_][A-Za-z0-9_-]*\.py$"
+        r"^[A-Za-z0-9_][A-Za-z0-9_-]*(?:/[A-Za-z0-9_][A-Za-z0-9_-]*)*\.py$"
     )
-    # 路径别名：把简洁路径映射到 cgi-bin 下的脚本（如 /api/run_shell -> run_shell.py）
+    # 路径别名：把简洁路径映射到 wsgi 下的脚本（如 /api/run_shell -> run_shell.py）
     SCRIPT_ALIASES: ClassVar[Dict[str, str]] = {}
 
     def send_error(
@@ -346,8 +404,24 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         self, argv: List[str], env: Dict[str, str], body: bytes,
         method: str, path: str, label: str,
     ) -> Tuple[int, Dict[str, str], bytes]:
-        """以 shell=False 启动 CGI 子进程并解析输出。"""
+        """优先在常驻 WSGI worker 池内执行脚本；不可用时回退独立子进程。"""
         cwd = os.path.abspath(getattr(self, "directory", None) or os.getcwd())
+        pool = get_worker_pool()
+        if pool is not None and len(argv) >= 2 and argv[1] != "-m":
+            # 脚本 CGI：argv = [python, script_path]，worker 用 importlib 加载 app。
+            script_path = os.path.abspath(argv[1])
+            status, headers, output = pool.execute(script_path, env, body, cwd)
+            if ServerConfig.debug_log:
+                log.debug("WSGI pool = %s -> %d", label, status)
+            return status, headers, output
+        # -m 模块模式（兼容层）走独立子进程的 CGI 文本输出。
+        return self._run_cgi_subprocess(argv, env, body, method, path, label, cwd)
+
+    def _run_cgi_subprocess(
+        self, argv: List[str], env: Dict[str, str], body: bytes,
+        method: str, path: str, label: str, cwd: str,
+    ) -> Tuple[int, Dict[str, str], bytes]:
+        """降级路径：以 shell=False 启动 CGI 子进程并解析输出。"""
         try:
             proc = subprocess.run(
                 argv,
@@ -409,35 +483,43 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         )
 
     def _resolve_script_path(self, path: str) -> Optional[Tuple[str, str]]:
-        """把脚本 CGI 路径解析为 (脚本绝对路径, SCRIPT_NAME)。
+        """把脚本路径解析为 ``(脚本绝对路径, SCRIPT_NAME)``。
 
-        支持两种路径：``/api/cgi-bin/<name>.py`` 与 ``SCRIPT_ALIASES`` 中登记的
-        简洁别名。仅允许服务目录 cgi-bin/ 下、文件名合法且真实存在的 .py 文件，
-        防止路径穿越与任意文件执行；返回 None 表示不是有效的脚本 CGI 请求。
+        支持：``/api/wsgi/<name>.py``（含子目录 ``<group>/<name>.py``）、兼容旧
+        前缀 ``/api/cgi-bin/...``，以及 ``SCRIPT_ALIASES`` 登记的简洁别名。
+        段名经正则校验后再做 realpath  containment 检查，拒绝 ``..``、反斜杠、
+        符号链接逃逸与任意文件执行；返回 None 表示不是有效的脚本请求。
         """
         aliases = type(self).SCRIPT_ALIASES
         if path in aliases:
             script_name = aliases[path]
             script_url = path
         else:
-            prefix = str(type(self).SCRIPT_CGI_PREFIX)
-            if not path.startswith(prefix):
+            prefixes = (str(type(self).SCRIPT_CGI_PREFIX),) + tuple(
+                str(p) for p in type(self).LEGACY_SCRIPT_CGI_PREFIXES
+            )
+            matched = next((p for p in prefixes if path.startswith(p)), None)
+            if matched is None:
                 return None
-            raw_name = path[len(prefix):]
-            if "/" in raw_name or "\\" in raw_name:
-                return None
-            script_name = unquote(raw_name)
-            script_url = prefix + script_name
+            script_name = unquote(path[len(matched):])
+            script_url = path
         pattern = type(self).SCRIPT_NAME_RE
         if not pattern.match(script_name):
+            return None
+        if "\\" in script_name:
             return None
         base_dir = os.path.abspath(
             getattr(self, "directory", None) or os.getcwd()
         )
-        script_dir = os.path.join(base_dir, str(type(self).SCRIPT_CGI_DIR))
-        script_path = os.path.abspath(os.path.join(script_dir, script_name))
-        # 双保险：解析后仍须位于 cgi-bin 目录内且是普通文件
-        if os.path.dirname(script_path) != script_dir:
+        script_dir = os.path.abspath(os.path.join(base_dir, str(type(self).SCRIPT_CGI_DIR)))
+        script_path = os.path.abspath(os.path.join(script_dir, *script_name.split("/")))
+        # 双保险：realpath 后仍须位于 wsgi 目录内（挡住 .. 与符号链接逃逸）
+        try:
+            if os.path.commonpath(
+                [os.path.realpath(script_path), os.path.realpath(script_dir)]
+            ) != os.path.realpath(script_dir):
+                return None
+        except ValueError:
             return None
         if not os.path.isfile(script_path):
             return None
@@ -581,6 +663,7 @@ class DuckServer:
             self._server.server_close()
             self._server = None
             log.info("服务器已停止")
+        shutdown_worker_pool()
 
     @property
     def is_running(self) -> bool:

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """web-tools 的 HTTP 服务入口：通用能力 + 二进制附件直出路由。
 
-所有 JSON 业务接口统一到 ``/api/cgi-bin/<name>.py?<query>``：每个接口一个独立
-Python 脚本，放在 ``web-tools/cgi-bin/`` 下，由通用服务器以 shell=False 直接执行。
-命令接口 ``/api/run_shell?command=<base64>`` 映射到 ``cgi-bin/run_shell.py``。
-通用 HTTP/CGI 能力在 ``duck_utils``。本文件只保留：
+所有 JSON 业务接口统一到 ``/api/wsgi/<name>.py?<query>``：每个接口一个独立
+Python 脚本，放在 ``web-tools/wsgi/`` 下（可建子目录），由通用服务器交给 WSGI
+worker 池执行；旧前缀 ``/api/cgi-bin/`` 仍兼容。命令接口
+``/api/run_shell?command=<base64>`` 映射到 ``wsgi/run_shell.py``。
+通用 HTTP/WSGI 能力在 ``duck_utils``。本文件只保留：
 
 - 注册脚本 CGI 的简洁路径别名；
 - Markdown 附件的二进制直出（图片 ``<img src>`` 无法消费 JSON）；
@@ -50,7 +51,7 @@ DuckRequestHandler = _ws.DuckRequestHandler
 DuckServer = _ws.DuckServer
 create_server = _ws.create_server
 
-# web-tools 脚本目录（cgi-bin 的父目录）。源码布局下从仓库根推导；
+# web-tools 脚本目录（wsgi 的父目录）。源码布局下从仓库根推导；
 # 安装到 site-packages 后不存在该目录，回退到当前工作目录。
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB_TOOLS_ROOT: str = os.path.join(_REPO_ROOT, "duck_rush", "web-tools")
@@ -104,7 +105,7 @@ class WebToolsRequestHandler(DuckRequestHandler):
         super().do_GET()
 
 
-# /api/run_shell 是 cgi-bin/run_shell.py 的简洁别名；脚本 CGI 目录相对服务目录解析。
+# /api/run_shell 是 wsgi/run_shell.py 的简洁别名；脚本目录相对服务目录解析。
 # 保留 COMMAND_CGI_* 转发名以兼容旧调用方，但本服务优先走 SCRIPT_ALIASES。
 DuckRequestHandler.SCRIPT_ALIASES = {"/api/run_shell": "run_shell.py"}
 DuckRequestHandler.COMMAND_CGI_PATH = "/api/run_shell"

@@ -1,13 +1,14 @@
 /**
- * 通用 CGI 客户端：/api/cgi-bin/<name>.py?<query>
+ * 通用 WSGI 客户端：/api/wsgi/<name>.py?<query>（支持子目录 /api/wsgi/<group>/<name>.py）
  *
  * path 到脚本的映射规则：/api/md/browse -> md_browse.py、/api/scripts/files -> scripts_files.py。
- * 请求体经 HTTP body 透传到 CGI 脚本的 stdin；响应结构为 {success, code, data, message}。
+ * 也可通过 spec.script 直接指定带子目录的脚本名。请求体经 HTTP body 透传；
+ * 响应结构为 {success, code, data, message}。
  */
 (function (global) {
     'use strict';
 
-    /** 把业务 path 映射为 cgi-bin 脚本名。 */
+    /** 把业务 path 映射为 wsgi 脚本名。 */
     function scriptNameFor(path) {
         var name = String(path || '').replace(/^\/api\//, '').replace(/^\/+|\/+$/g, '');
         name = name.replace(/\//g, '_');
@@ -24,7 +25,7 @@
                 params.append(key, query[key]);
             }
         });
-        var url = '/api/cgi-bin/' + script;
+        var url = '/api/wsgi/' + script;
         var qs = params.toString();
         return qs ? url + '?' + qs : url;
     }

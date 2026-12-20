@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""CGI 脚本：/api/cgi-bin/md_mkdir.py —— 在指定目录下创建文件夹。"""
+"""WSGI 脚本：/api/wsgi/md_mkdir.py —— 在指定目录下创建文件夹。"""
 
 import os
 import sys
 from typing import Any, Dict
 
-from duck_utils.cgi_util import run_handler
+from duck_utils.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.markdown_util import (
     MarkdownBaseHandler, fail, normalize_path, ok,
 )
@@ -50,5 +50,8 @@ class MarkdownMkdirHandler(MarkdownBaseHandler):
             return fail(str(e))
 
 
+
+app = make_app(MarkdownMkdirHandler, "/api/md/mkdir")
+
 if __name__ == "__main__":
-    sys.exit(run_handler(MarkdownMkdirHandler, "/api/md/mkdir"))
+    sys.exit(run_wsgi_cgi(app))

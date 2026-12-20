@@ -303,8 +303,8 @@ class TestDuckRequestHandlerClassVars(unittest.TestCase):
         self.assertEqual(
             DuckRequestHandler.COMMAND_CGI_MODULE, "duck_utils.command_cgi_util"
         )
-        self.assertEqual(DuckRequestHandler.SCRIPT_CGI_PREFIX, "/api/cgi-bin/")
-        self.assertEqual(DuckRequestHandler.SCRIPT_CGI_DIR, "cgi-bin")
+        self.assertEqual(DuckRequestHandler.SCRIPT_CGI_PREFIX, "/api/wsgi/")
+        self.assertEqual(DuckRequestHandler.SCRIPT_CGI_DIR, "wsgi")
         self.assertIn("/api/run_shell", DuckRequestHandler.SCRIPT_ALIASES)
         self.assertEqual(DuckRequestHandler.SCRIPT_ALIASES["/api/run_shell"], "run_shell.py")
 
@@ -341,6 +341,14 @@ class TestHandleCustomRoute(unittest.TestCase):
 
 class TestCgiDispatch(unittest.TestCase):
     """CGI 模式：路由只负责派发，业务执行全部在独立 CGI 进程中。"""
+
+    def setUp(self):
+        # 本类验证的是 subprocess 降级路径，显式禁用 worker 池
+        self._pool_patch = mock.patch.object(ws, "get_worker_pool", return_value=None)
+        self._pool_patch.start()
+
+    def tearDown(self):
+        self._pool_patch.stop()
 
     def _instance(self, path: str = "/api/run_shell?command=abc"):
         instance = DuckRequestHandler.__new__(DuckRequestHandler)
@@ -428,34 +436,61 @@ class TestCgiDispatch(unittest.TestCase):
             handled = DuckRequestHandler.handle_custom_route(instance, "GET")
         self.assertTrue(handled)
         args = invoke.call_args.args
-        self.assertTrue(args[0].endswith("cgi-bin" + os.sep + "run_shell.py"))
+        self.assertTrue(args[0].endswith("wsgi" + os.sep + "run_shell.py"))
         self.assertEqual(args[1], "/api/run_shell")
         self.assertEqual(args[3], "command=abc")
         send_header.assert_any_call("Content-Type", "application/json")
         self.assertEqual(instance.wfile.getvalue(), b'{"ok":1}')
 
     def test_resolve_script_path_valid(self):
-        instance = self._instance(path="/api/cgi-bin/md_browse.py?dir=x")
-        resolved = DuckRequestHandler._resolve_script_path(instance, "/api/cgi-bin/md_browse.py")
+        instance = self._instance(path="/api/wsgi/md_browse.py?dir=x")
+        resolved = DuckRequestHandler._resolve_script_path(instance, "/api/wsgi/md_browse.py")
         self.assertIsNotNone(resolved)
         script_path, script_name = resolved
-        self.assertTrue(script_path.endswith("cgi-bin" + os.sep + "md_browse.py"))
-        self.assertEqual(script_name, "/api/cgi-bin/md_browse.py")
+        self.assertTrue(script_path.endswith("wsgi" + os.sep + "md_browse.py"))
+        self.assertEqual(script_name, "/api/wsgi/md_browse.py")
 
     def test_resolve_script_path_alias(self):
         instance = self._instance(path="/api/run_shell?command=abc")
         resolved = DuckRequestHandler._resolve_script_path(instance, "/api/run_shell")
         self.assertIsNotNone(resolved)
-        self.assertTrue(resolved[0].endswith("cgi-bin" + os.sep + "run_shell.py"))
+        self.assertTrue(resolved[0].endswith("wsgi" + os.sep + "run_shell.py"))
         self.assertEqual(resolved[1], "/api/run_shell")
+
+    def test_resolve_script_path_subdirectory(self):
+        """允许子目录：/api/wsgi/<group>/<name>.py -> wsgi/<group>/<name>.py。"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            group_dir = os.path.join(tmpdir, "wsgi", "group")
+            os.makedirs(group_dir)
+            script = os.path.join(group_dir, "nested.py")
+            with open(script, "w", encoding="utf-8") as fp:
+                fp.write("app = None\n")
+            instance = self._instance()
+            setattr(instance, "directory", tmpdir)
+            resolved = DuckRequestHandler._resolve_script_path(
+                instance, "/api/wsgi/group/nested.py"
+            )
+            self.assertIsNotNone(resolved)
+            self.assertEqual(os.path.normcase(resolved[0]), os.path.normcase(script))
+            self.assertEqual(resolved[1], "/api/wsgi/group/nested.py")
+
+    def test_resolve_script_path_legacy_prefix(self):
+        """旧 /api/cgi-bin/ 前缀仍指向同一 wsgi 目录。"""
+        instance = self._instance(path="/api/cgi-bin/md_browse.py?dir=x")
+        resolved = DuckRequestHandler._resolve_script_path(
+            instance, "/api/cgi-bin/md_browse.py"
+        )
+        self.assertIsNotNone(resolved)
+        self.assertTrue(resolved[0].endswith("wsgi" + os.sep + "md_browse.py"))
+        self.assertEqual(resolved[1], "/api/cgi-bin/md_browse.py")
 
     def test_resolve_script_path_rejects_traversal(self):
         instance = self._instance()
         for bad in (
-            "/api/cgi-bin/../duck-server.py",
-            "/api/cgi-bin/nested/md_browse.py",
-            "/api/cgi-bin/no_such.py",
-            "/api/cgi-bin/md_browse.txt",
+            "/api/wsgi/../duck-server.py",
+            "/api/wsgi/nested/md_browse.py",
+            "/api/wsgi/no_such.py",
+            "/api/wsgi/md_browse.txt",
             "/api/other/md_browse.py",
         ):
             self.assertIsNone(
@@ -463,16 +498,16 @@ class TestCgiDispatch(unittest.TestCase):
             )
 
     def test_invoke_script_uses_shell_false(self):
-        instance = self._instance(path="/api/cgi-bin/md_browse.py?dir=x")
+        instance = self._instance(path="/api/wsgi/md_browse.py?dir=x")
         fake_proc = SimpleNamespace(
             stdout=b"Status: 200 OK\r\nContent-Type: application/json\r\n\r\n{}",
             stderr=b"", returncode=0,
         )
-        script_path = os.path.join(ds.WEB_TOOLS_ROOT, "cgi-bin", "md_browse.py")
+        script_path = os.path.join(ds.WEB_TOOLS_ROOT, "wsgi", "md_browse.py")
         with mock.patch.object(ws.subprocess, "run", return_value=fake_proc) as run:
             status, _headers, body = instance._invoke_script(
-                script_path, "/api/cgi-bin/md_browse.py",
-                "/api/cgi-bin/md_browse.py", "dir=x", "GET", b"",
+                script_path, "/api/wsgi/md_browse.py",
+                "/api/wsgi/md_browse.py", "dir=x", "GET", b"",
             )
         self.assertEqual(status, 200)
         self.assertEqual(body, b"{}")
@@ -480,7 +515,7 @@ class TestCgiDispatch(unittest.TestCase):
         self.assertIs(kwargs["shell"], False)
         self.assertEqual(run.call_args.args[0], [sys.executable, script_path])
         env = kwargs["env"]
-        self.assertEqual(env["SCRIPT_NAME"], "/api/cgi-bin/md_browse.py")
+        self.assertEqual(env["SCRIPT_NAME"], "/api/wsgi/md_browse.py")
         self.assertEqual(env["QUERY_STRING"], "dir=x")
 
     def test_safe_reason_phrase(self):

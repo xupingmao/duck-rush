@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""CGI 脚本：/api/cgi-bin/md_save.py —— 保存 Markdown 或纯文本文件。"""
+"""WSGI 脚本：/api/wsgi/md_save.py —— 保存 Markdown 或纯文本文件。"""
 
 import sys
 from typing import Any, Dict
 
-from duck_utils.cgi_util import run_handler
+from duck_utils.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.markdown_util import (
     MD_EXTENSIONS, MarkdownBaseHandler, fail, normalize_path, ok,
     write_markdown, write_text_file,
@@ -32,5 +32,8 @@ class MarkdownSaveHandler(MarkdownBaseHandler):
             return fail(str(e))
 
 
+
+app = make_app(MarkdownSaveHandler, "/api/md/save")
+
 if __name__ == "__main__":
-    sys.exit(run_handler(MarkdownSaveHandler, "/api/md/save"))
+    sys.exit(run_wsgi_cgi(app))

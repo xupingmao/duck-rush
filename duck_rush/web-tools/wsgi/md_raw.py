@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""CGI 脚本：/api/cgi-bin/md_raw.py?path=<path> —— 读取非 Markdown 文件。"""
+"""WSGI 脚本：/api/wsgi/md_raw.py?path=<path> —— 读取非 Markdown 文件。"""
 
 import mimetypes
 import os
 import sys
 from typing import Any, Dict, Optional, Tuple
 
-from duck_utils.cgi_util import run_handler
+from duck_utils.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.markdown_util import (
     IMAGE_EXTENSIONS, MarkdownBaseHandler, asset_url, decode_text_bytes, fail,
     hex_preview, normalize_path, ok,
@@ -69,5 +69,8 @@ class MarkdownRawHandler(MarkdownBaseHandler):
             return fail(str(e))
 
 
+
+app = make_app(MarkdownRawHandler, "/api/md/raw")
+
 if __name__ == "__main__":
-    sys.exit(run_handler(MarkdownRawHandler, "/api/md/raw"))
+    sys.exit(run_wsgi_cgi(app))

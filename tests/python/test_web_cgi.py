@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""脚本 CGI 契约测试：/api/cgi-bin/<name>.py、run_shell、统一响应结构与 HTTP 端到端。
+"""脚本 CGI 契约测试：/api/wsgi/<name>.py、run_shell、统一响应结构与 HTTP 端到端。
 
 直接运行: python tests/python/test_web_cgi.py
 """
@@ -58,7 +58,7 @@ def run_shell_cgi(query: str, remote: str = "127.0.0.1",
     })
     if timeout:
         env[ccu.TIMEOUT_ENV_VAR] = timeout
-    script = os.path.join(WEB_TOOLS_DIR, "cgi-bin", "run_shell.py")
+    script = os.path.join(WEB_TOOLS_DIR, "wsgi", "run_shell.py")
     return subprocess.run(
         [sys.executable, script],
         stdout=subprocess.PIPE,
@@ -71,14 +71,14 @@ def run_shell_cgi(query: str, remote: str = "127.0.0.1",
 
 def run_script(script: str, query: str = "", method: str = "GET",
                body: bytes = b"", content_type: str = "") -> Any:
-    """直接以 CGI 环境变量执行 cgi-bin 下的脚本。"""
+    """直接以 CGI 环境变量执行 wsgi 下的脚本。"""
     import subprocess
     env = dict(os.environ)
     env.update({
         "GATEWAY_INTERFACE": "CGI/1.1",
         "REQUEST_METHOD": method,
-        "SCRIPT_NAME": "/api/cgi-bin/" + script,
-        "PATH_INFO": "/api/cgi-bin/" + script,
+        "SCRIPT_NAME": "/api/wsgi/" + script,
+        "PATH_INFO": "/api/wsgi/" + script,
         "QUERY_STRING": query,
         "CONTENT_LENGTH": str(len(body)),
         "CONTENT_TYPE": content_type,
@@ -88,7 +88,7 @@ def run_script(script: str, query: str = "", method: str = "GET",
         "PYTHONPATH": PROJECT_ROOT + os.pathsep + WEB_TOOLS_DIR + os.pathsep
                       + env.get("PYTHONPATH", ""),
     })
-    path = os.path.join(WEB_TOOLS_DIR, "cgi-bin", script)
+    path = os.path.join(WEB_TOOLS_DIR, "wsgi", script)
     return subprocess.run(
         [sys.executable, path],
         input=body,
@@ -140,7 +140,7 @@ class CgiProtocolTest(unittest.TestCase):
         for path, expected in cases.items():
             name = path.replace("/api/", "", 1).replace("/", "_") + ".py"
             self.assertEqual(name, expected)
-            self.assertTrue(os.path.isfile(os.path.join(WEB_TOOLS_DIR, "cgi-bin", name)))
+            self.assertTrue(os.path.isfile(os.path.join(WEB_TOOLS_DIR, "wsgi", name)))
 
 
 class ApiResultTest(unittest.TestCase):
@@ -270,7 +270,7 @@ class HttpCgiIntegrationTest(unittest.TestCase):
             conn.close()
 
     def call(self, script: str, query: str = "") -> Any:
-        path = "/api/cgi-bin/" + script
+        path = "/api/wsgi/" + script
         if query:
             path += "?" + query
         status, headers, body = self.request(path)
@@ -299,7 +299,7 @@ class HttpCgiIntegrationTest(unittest.TestCase):
         self.assertEqual(payload["data"], {"from": "http"})
 
     def test_path_traversal_rejected(self) -> None:
-        status, _headers, _body = self.request("/api/cgi-bin/../duck-server.py")
+        status, _headers, _body = self.request("/api/wsgi/../duck-server.py")
         self.assertNotEqual(status, 200)
 
     def test_asset_and_static_still_served(self) -> None:
@@ -325,7 +325,7 @@ class HttpCgiIntegrationTest(unittest.TestCase):
             with open(asset, "wb") as fp:
                 fp.write(b"\x89PNG\x00\xff")
             status, _headers, body = self.request(
-                "/api/cgi-bin/md_asset.py?" + urlencode({"path": asset.replace("\\", "\\\\")})
+                "/api/wsgi/md_asset.py?" + urlencode({"path": asset.replace("\\", "\\\\")})
             )
             self.assertEqual(status, 200)
             self.assertEqual(body, b"\x89PNG\x00\xff")

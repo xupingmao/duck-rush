@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""CGI 脚本：/api/cgi-bin/md_browse.py?dir=<path> —— 浏览 Markdown 目录。"""
+"""WSGI 脚本：/api/wsgi/md_browse.py?dir=<path> —— 浏览 Markdown 目录。"""
 
 import os
 import sys
 from typing import Any, Dict, List
 
-from duck_utils.cgi_util import run_handler
+from duck_utils.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.markdown_util import (
     IMAGE_EXTENSIONS, MD_EXTENSIONS, MarkdownBaseHandler, fail, normalize_path, ok,
 )
@@ -62,5 +62,8 @@ class MarkdownBrowseHandler(MarkdownBaseHandler):
             return fail(str(e))
 
 
+
+app = make_app(MarkdownBrowseHandler, "/api/md/browse")
+
 if __name__ == "__main__":
-    sys.exit(run_handler(MarkdownBrowseHandler, "/api/md/browse"))
+    sys.exit(run_wsgi_cgi(app))

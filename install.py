@@ -151,8 +151,8 @@ class InstallConfig:
     # 跳过的文件
     skip_file_set = set(["__init__.py"])
 
-    # 跳过的目录名（CGI 脚本是 HTTP 入口，不是独立 CLI 命令）
-    skip_dir_set = set(["cgi-bin", "__pycache__"])
+    # 跳过的目录名（wsgi 脚本是 HTTP 入口，不是独立 CLI 命令；旧 cgi-bin 一并兼容）
+    skip_dir_set = set(["wsgi", "cgi-bin", "__pycache__"])
 
     # 非代码文件
     not_code_file_set = set([".md", ".txt", ".html"])
@@ -171,7 +171,7 @@ class InstallConfig:
 
     @classmethod
     def is_skip_path(cls, fpath=""):
-        """按目录判断跳过；cgi-bin 下的脚本由 HTTP 服务执行，不装成命令。"""
+        """按目录判断跳过；wsgi 下的脚本由 HTTP 服务执行，不装成命令。"""
         parts = os.path.normpath(fpath).replace("\\", "/").split("/")
         if any(part in cls.skip_dir_set for part in parts[:-1]):
             return True

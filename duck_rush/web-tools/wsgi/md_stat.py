@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""CGI 脚本：/api/cgi-bin/md_stat.py?path=<path> —— 判断路径是目录还是文件。"""
+"""WSGI 脚本：/api/wsgi/md_stat.py?path=<path> —— 判断路径是目录还是文件。"""
 
 import os
 import sys
 from typing import Any, Dict
 
-from duck_utils.cgi_util import run_handler
+from duck_utils.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.markdown_util import (
     MarkdownBaseHandler, fail, normalize_path, ok,
 )
@@ -33,5 +33,8 @@ class MarkdownStatHandler(MarkdownBaseHandler):
             return fail(str(e))
 
 
+
+app = make_app(MarkdownStatHandler, "/api/md/stat")
+
 if __name__ == "__main__":
-    sys.exit(run_handler(MarkdownStatHandler, "/api/md/stat"))
+    sys.exit(run_wsgi_cgi(app))
