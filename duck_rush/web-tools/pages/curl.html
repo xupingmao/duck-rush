@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>curl 请求调试器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/curl.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="curl-app" id="curlApp">
+    <header class="curl-header">
+        <div class="curl-title">
+            <span class="curl-logo">🦆</span>
+            <div>
+                <h1>curl 请求调试器</h1>
+                <p class="curl-subtitle">与 duck-curl CLI 共享核心，支持常见 HTTP 请求与响应查看（需以 HTTP 模式启动）</p>
+            </div>
+        </div>
+        <div class="curl-header-actions">
+            <button class="curl-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+            <button class="curl-btn" id="btnCurlCmd" type="button" title="复制等效 curl 命令">📋 复制 cURL</button>
+        </div>
+    </header>
+
+    <form class="curl-card curl-url-bar" id="requestForm" autocomplete="off">
+        <select class="curl-select curl-method" id="selMethod" aria-label="请求方法">
+            <option value="GET" selected>GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+            <option value="HEAD">HEAD</option>
+            <option value="OPTIONS">OPTIONS</option>
+        </select>
+        <input class="curl-input curl-url" id="inputUrl" type="text" placeholder="https://httpbin.org/get" required>
+        <button class="curl-btn primary curl-send" id="btnSend" type="submit">➤ 发送</button>
+    </form>
+
+    <div class="curl-layout">
+        <div class="curl-main">
+            <section class="curl-card" aria-label="请求配置">
+                <div class="curl-tabs" id="reqTabs" role="tablist">
+                    <button class="curl-tab active" data-tab="params" type="button">Params</button>
+                    <button class="curl-tab" data-tab="headers" type="button">Headers</button>
+                    <button class="curl-tab" data-tab="body" type="button">Body</button>
+                    <button class="curl-tab" data-tab="auth" type="button">Auth</button>
+                    <button class="curl-tab" data-tab="options" type="button">Options</button>
+                </div>
+
+                <div class="curl-pane active" data-pane="params">
+                    <div class="curl-kv-list" id="paramsList"></div>
+                    <button class="curl-btn small" id="btnAddParam" type="button">＋ 添加参数</button>
+                    <p class="curl-hint">查询参数会追加到 URL 的 ? 之后，自动完成 URL 编码。</p>
+                </div>
+
+                <div class="curl-pane" data-pane="headers">
+                    <div class="curl-kv-list" id="headersList"></div>
+                    <button class="curl-btn small" id="btnAddHeader" type="button">＋ 添加请求头</button>
+                    <p class="curl-hint">例如 Accept: application/json、X-Token: abc；留空值可覆盖默认头。</p>
+                </div>
+
+                <div class="curl-pane" data-pane="body">
+                    <div class="curl-body-type-row">
+                        <label for="selBodyType">请求体类型</label>
+                        <select class="curl-select" id="selBodyType">
+                            <option value="none" selected>none（无请求体）</option>
+                            <option value="raw">raw（纯文本）</option>
+                            <option value="json">json（JSON）</option>
+                            <option value="form">form（x-www-form-urlencoded）</option>
+                            <option value="multipart">multipart（表单 / 文件）</option>
+                        </select>
+                    </div>
+                    <textarea class="curl-textarea" id="txtBody" placeholder="输入请求体内容…"></textarea>
+                    <div id="formFieldsWrap" hidden>
+                        <div class="curl-kv-list" id="formList"></div>
+                        <button class="curl-btn small" id="btnAddForm" type="button">＋ 添加字段</button>
+                        <p class="curl-hint">值以 @ 开头表示上传本地文件路径（服务端读取）。</p>
+                    </div>
+                </div>
+
+                <div class="curl-pane" data-pane="auth">
+                    <div class="curl-options-grid">
+                        <div class="curl-field">
+                            <label for="inputAuthUser">Basic Auth 用户名</label>
+                            <input class="curl-input" id="inputAuthUser" type="text" placeholder="username">
+                        </div>
+                        <div class="curl-field">
+                            <label for="inputAuthPass">Basic Auth 密码</label>
+                            <input class="curl-input" id="inputAuthPass" type="password" placeholder="password">
+                        </div>
+                        <div class="curl-field">
+                            <label for="inputCookie">Cookie</label>
+                            <input class="curl-input" id="inputCookie" type="text" placeholder="k1=v1; k2=v2">
+                        </div>
+                        <div class="curl-field">
+                            <label for="inputReferer">Referer</label>
+                            <input class="curl-input" id="inputReferer" type="text" placeholder="https://example.com/">
+                        </div>
+                        <div class="curl-field">
+                            <label for="inputUA">User-Agent</label>
+                            <input class="curl-input" id="inputUA" type="text" placeholder="duck-curl/1.0">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="curl-pane" data-pane="options">
+                    <div class="curl-options-grid">
+                        <label class="curl-check"><input type="checkbox" id="chkFollow" checked> 跟随重定向 (-L)</label>
+                        <label class="curl-check"><input type="checkbox" id="chkCompressed" checked> 自动解压 gzip/deflate</label>
+                        <label class="curl-check"><input type="checkbox" id="chkInsecure"> 跳过 HTTPS 证书校验 (-k)</label>
+                        <div class="curl-field">
+                            <label for="inputTimeout">超时秒数 (-m)</label>
+                            <input class="curl-input" id="inputTimeout" type="number" min="0.1" max="30" step="0.5" value="15">
+                        </div>
+                        <div class="curl-field">
+                            <label for="inputMaxRedirs">最大重定向次数</label>
+                            <input class="curl-input" id="inputMaxRedirs" type="number" min="0" max="30" step="1" value="10">
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="curl-card" aria-label="响应结果">
+                <div class="curl-response-head">
+                    <span class="curl-status" id="respStatus">等待发送</span>
+                    <span class="curl-meta" id="respMeta">响应信息将显示在这里</span>
+                    <div class="curl-response-actions">
+                        <button class="curl-btn small" id="btnFormatJson" type="button" title="尝试格式化 JSON">✨ 格式化</button>
+                        <button class="curl-btn small" id="btnCopyBody" type="button">📄 复制响应</button>
+                        <button class="curl-btn small" id="btnDownload" type="button">⬇ 下载</button>
+                    </div>
+                </div>
+                <div id="respNotice" class="curl-notice" hidden></div>
+                <div class="curl-response-tabs" id="respTabs" role="tablist">
+                    <button class="curl-tab active" data-rtab="body" type="button">Body</button>
+                    <button class="curl-tab" data-rtab="headers" type="button">Headers</button>
+                    <button class="curl-tab" data-rtab="redirects" type="button">Redirects</button>
+                </div>
+                <pre class="curl-response-content" id="respContent"></pre>
+            </section>
+        </div>
+
+        <aside class="curl-sidebar">
+            <section class="curl-card">
+                <div class="curl-sidebar-head">
+                    <h2>🕘 最近请求</h2>
+                    <button class="curl-btn small danger" id="btnClearHistory" type="button">清空</button>
+                </div>
+                <div class="curl-history-list" id="historyList">
+                    <div class="curl-empty">暂无历史记录</div>
+                </div>
+            </section>
+            <section class="curl-card">
+                <h2>⚡ 快捷示例</h2>
+                <div class="curl-examples">
+                    <button class="curl-btn curl-example-btn" data-example="get" type="button">GET /get?a=1</button>
+                    <button class="curl-btn curl-example-btn" data-example="post-json" type="button">POST /post (JSON)</button>
+                    <button class="curl-btn curl-example-btn" data-example="headers" type="button">带请求头 GET</button>
+                </div>
+                <p class="curl-hint">示例默认指向 httpbin.org，可替换为本地服务地址（如 http://127.0.0.1:8000/api/curl）。</p>
+            </section>
+        </aside>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/curl.js"></script>
+</body>
+</html>

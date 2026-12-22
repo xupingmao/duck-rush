@@ -227,6 +227,13 @@ const menuConfig = [
         description: "基于 WSGI 接口的提醒事项，支持增删改查、到期倒计时与浏览器通知；与 duck-remind CLI / 守护进程共享数据。需要以 HTTP 模式启动。"
     },
     {
+        id: "network",
+        name: "网络工具",
+        icon: "🌐",
+        url: "pages/curl.html",
+        description: "curl 请求调试器：支持方法、请求头、查询参数、JSON/表单请求体、Basic Auth、重定向跟随与响应查看，与 duck-curl CLI 共享核心。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [
