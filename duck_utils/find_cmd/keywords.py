@@ -33,7 +33,7 @@ COMMAND_KEYWORDS: Dict[str, List[str]] = {
     "duck-video-resize": ["video", "resize", "compress", "视频", "压缩", "分辨率"],
     "duck-zip": ["zip", "compress", "压缩", "打包"],
     "duck-unzip": ["zip", "extract", "解压"],
-    "duck-port": ["port", "network", "端口", "占用"],
+    "duck-port-scan": ["port", "scan", "network", "端口", "占用", "扫描"],
     "duck-netscan": ["scan", "network", "port", "扫描", "网络", "端口"],
     "duck-copy": ["clipboard", "copy", "复制"],
     "duck-paste": ["clipboard", "paste", "粘贴"],

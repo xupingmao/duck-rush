@@ -2,12 +2,12 @@
 """查看本机端口占用情况，支持 Windows / macOS / Linux。
 
 用法:
-    duck-port                       列出所有监听端口及占用进程
-    duck-port 8080                  只查看 8080 端口
-    duck-port -p 8000-8010,9000     查看端口范围或多个端口
-    duck-port --all                 列出所有 TCP 连接（含 ESTABLISHED 等）
-    duck-port --udp                 查看 UDP 端口
-    duck-port --json                JSON 格式输出
+    duck-port-scan                       列出所有监听端口及占用进程
+    duck-port-scan 8080                  只查看 8080 端口
+    duck-port-scan -p 8000-8010,9000     查看端口范围或多个端口
+    duck-port-scan --all                 列出所有 TCP 连接（含 ESTABLISHED 等）
+    duck-port-scan --udp                 查看 UDP 端口
+    duck-port-scan --json                JSON 格式输出
 """
 
 import argparse
@@ -278,7 +278,7 @@ def format_table(entries: Sequence[PortEntry]) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="查看本机端口占用情况（Windows/macOS/Linux）",
-        epilog="示例: duck-port 8080 | duck-port -p 8000-8010,9000 | duck-port --all --json",
+        epilog="示例: duck-port-scan 8080 | duck-port-scan -p 8000-8010,9000 | duck-port-scan --all --json",
     )
     parser.add_argument("ports", nargs="*", metavar="PORT",
                         help="要过滤的端口，支持 80、80,443、8000-8010")

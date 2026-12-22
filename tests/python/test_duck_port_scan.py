@@ -1,6 +1,6 @@
-"""duck-port 的单元测试（仅依赖标准库）
+"""duck-port-scan 的单元测试（仅依赖标准库）
 
-运行: python tests/python/test_duck_port.py
+运行: python tests/python/test_duck_port_scan.py
 """
 
 import importlib.util
@@ -11,12 +11,12 @@ import unittest
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HERE = os.path.join(PROJECT_ROOT, "duck_rush", "network")
-SCRIPT = os.path.join(HERE, "duck-port.py")
+SCRIPT = os.path.join(HERE, "duck-port-scan.py")
 
 
 def _load():
     """按文件名加载脚本（文件名带连字符，无法直接 import）"""
-    spec = importlib.util.spec_from_file_location("duck_port", SCRIPT)
+    spec = importlib.util.spec_from_file_location("duck_port_scan", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
