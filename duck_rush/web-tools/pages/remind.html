@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>提醒事项 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/remind.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="remind-app">
+    <header class="remind-header">
+        <div class="remind-title">
+            <span class="remind-logo">⏰</span>
+            <div>
+                <h1>提醒事项</h1>
+                <p class="remind-subtitle" id="remindStats">加载中…</p>
+            </div>
+        </div>
+        <div class="remind-header-actions">
+            <button class="remind-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+            <button class="remind-btn ghost" id="btnRefresh" type="button" title="刷新">↻ 刷新</button>
+        </div>
+    </header>
+
+    <section class="remind-notify-bar" id="notifyBar">
+        <div class="notify-bar-main">
+            <span class="notify-icon">🔔</span>
+            <div>
+                <div class="notify-title" id="notifyStatus">浏览器通知：检测中…</div>
+                <div class="notify-hint" id="notifyHint">开启后，到期提醒将由浏览器弹出系统通知（需通过 http://localhost 访问）。</div>
+            </div>
+        </div>
+        <div class="notify-bar-actions">
+            <button class="remind-btn primary small" id="btnEnableNotify" type="button">开启浏览器通知</button>
+            <button class="remind-btn small" id="btnTestNotify" type="button" hidden>测试通知</button>
+            <label class="notify-switch" title="开启后到期提醒由浏览器通知代替桌面弹窗">
+                <input type="checkbox" id="chkBrowserMode"> 替代桌面弹窗
+            </label>
+        </div>
+    </section>
+
+    <div class="remind-active-alert" id="activeAlert" hidden role="alert">
+        <div class="alert-body">
+            <strong>⏰ 提醒时间到</strong>
+            <span id="activeAlertText"></span>
+        </div>
+        <div class="alert-actions">
+            <button class="remind-btn primary small" id="btnAlertClose" type="button">完成</button>
+            <button class="remind-btn small" id="btnAlertSnooze" type="button">稍后提醒</button>
+        </div>
+    </div>
+
+    <form class="remind-create" id="createForm" autocomplete="off">
+        <input class="remind-input time-input" id="inputTime" type="text" placeholder="时间，如 +5m / 14:30 / 2026-07-15 14:30" maxlength="60" required>
+        <input class="remind-input msg-input" id="inputMessage" type="text" placeholder="提醒内容，回车即可保存…" maxlength="500" required>
+        <label class="remind-snooze-label">稍后
+            <input class="remind-input snooze-input" id="inputSnooze" type="number" min="1" max="1440" value="5" title="稍后提醒推迟分钟数">
+            分
+        </label>
+        <button class="remind-btn primary" type="submit">＋ 添加</button>
+    </form>
+
+    <div class="remind-quick">
+        <span>快捷设置：</span>
+        <button class="remind-chip" data-time="+1m" type="button">1 分钟后</button>
+        <button class="remind-chip" data-time="+5m" type="button">5 分钟后</button>
+        <button class="remind-chip" data-time="+30m" type="button">30 分钟后</button>
+        <button class="remind-chip" data-time="+1h" type="button">1 小时后</button>
+    </div>
+
+    <div class="remind-toolbar">
+        <div class="remind-filters" role="tablist" aria-label="状态筛选">
+            <button class="remind-filter active" data-status="active" type="button">待提醒</button>
+            <button class="remind-filter" data-status="done" type="button">已完成</button>
+            <button class="remind-filter" data-status="all" type="button">全部</button>
+        </div>
+        <div class="remind-toolbar-right">
+            <input class="remind-input search-input" id="inputSearch" type="search" placeholder="搜索提醒内容…">
+            <span class="remind-daemon" id="daemonStatus">守护进程：…</span>
+            <button class="remind-btn danger ghost" id="btnClearDone" type="button">清空已完成</button>
+        </div>
+    </div>
+
+    <div class="remind-notice" id="remindNotice" hidden role="alert"></div>
+
+    <main class="remind-list" id="remindList" aria-live="polite"></main>
+
+    <div class="remind-empty" id="remindEmpty" hidden>
+        <div class="empty-icon">🦆</div>
+        <p>这里还没有提醒，添加一条吧</p>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/remind.js"></script>
+</body>
+</html>

@@ -1,313 +1,67 @@
 # -*- coding:utf-8 -*-
 # @author xupingmao <578749341@qq.com>
 # @since 2026/07/15
-# @modified 2026/07/15
 '''
 命令行提醒工具 (duck-remind)
 
 用法:
-    python duck-remind.py add <time> <message> [--snooze N]   设置提醒
-    python duck-remind.py list                                列出待提醒
-    python duck-remind.py remove <id>                          删除提醒
-    python duck-remind.py daemon                              后台调度(内部, add 自动拉起)
+    duck-remind add <time> <message> [--snooze N] [--json]   设置提醒
+    duck-remind list [--all] [--json]                        列出提醒
+    duck-remind done <id>                                    标记完成
+    duck-remind snooze <id> [分钟]                            稍后提醒
+    duck-remind remove <id>                                  删除提醒
+    duck-remind clear [--done]                               清空提醒
+    duck-remind web [--port N] [--no-browser]                打开 Web 页面(复用 duck-server)
+    duck-remind status [--json]                              查看服务与通知模式
+    duck-remind stop                                         关闭后台守护进程
+    duck-remind daemon                                       后台调度(内部, add 自动拉起)
+
+端口优先级: --port > 环境变量 DUCK_SERVER_PORT > 默认值 8000 (与 duck-server 一致)
 
 时间格式:
-    相对: +10s / +5m / +1h / +1d   (数字+单位)
+    相对: +10s / +5m / +1h / +1d / 5分钟   (数字+单位)
     绝对: 14:30 / 2026-07-15 14:30 / 2026-07-15 14:30:00 / 2026/07/15 14:30 ...
 
 说明:
     - add 仅把提醒写入数据库并立即返回, 后台守护进程到期自动弹出提醒
     - Windows 使用 Tkinter 悬浮弹窗; Linux 使用 libnotify(notify-send), macOS 使用系统通知
-    - 提醒支持「关闭」与「稍后提醒」交互
-    - 同一时刻最多只展示一个弹窗(守护进程单实例 + 顺序弹窗 + 弹窗锁)
+    - 开启浏览器通知模式后, 由 Web 页面轮询到期提醒并弹出浏览器通知;
+      若页面未打开导致通知超时未处理, 守护进程会自动以桌面弹窗兜底
+    - 提醒支持「关闭」与「稍后提醒」交互, 同一时刻最多只展示一个桌面弹窗
+    - Web 页面与 CLI 共用 duck_utils.server.remind_util 持久化数据
 '''
+import argparse
+import json
 import os
+import platform
+import subprocess
 import sys
 import time
-import subprocess
-import argparse
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, Optional, Sequence
 
 try:
     from duck_utils.os_util import is_windows, is_mac, is_linux
-    from duck_utils.jsonl_util import JsonlStore
+    from duck_utils.server import server_launcher
+    from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
+    from duck_utils.server.remind_util import (
+        CHANNEL_DAEMON, CLAIM_TIMEOUT, DEFAULT_SNOOZE_MIN,
+        RemindError, Reminder, ReminderDao, daemon_running, format_time,
+        get_daemon_log_path, get_daemon_pid_path, get_popup_lock_path,
+        ensure_remind_dir, is_process_alive, kill_process, parse_absolute,
+        parse_relative, parse_time, read_pid_file, resolve_remind_dir,
+        resolve_remind_path, start_daemon, stop_daemon,
+    )
 except ImportError:
     sys.stderr.write("无法导入 duck_utils 模块, 请先执行 `python install.py` 安装后重试。\n")
     sys.exit(1)
 
-# ---------------------------------------------------------------------------
-# 路径 & 常量
-# ---------------------------------------------------------------------------
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DATA_DIR = os.path.join(REPO_ROOT, "data")
-REMIND_DIR = os.path.join(DATA_DIR, "remind")
-REMINDERS_PATH = os.path.join(REMIND_DIR, "reminders.jsonl")
-DAEMON_PID_PATH = os.path.join(REMIND_DIR, "daemon.pid")
-POPUP_LOCK_PATH = os.path.join(REMIND_DIR, "popup.lock")
-DAEMON_LOG_PATH = os.path.join(REMIND_DIR, "daemon.log")
-
-DEFAULT_SNOOZE_MIN = 5          # 稍后提醒默认推迟 5 分钟
-POLL_INTERVAL = 2               # 守护进程轮询间隔(秒)
-
-# 支持的绝对时间格式
-DATE_FORMATS = [
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%d %H:%M",
-    "%Y-%m-%d",
-    "%Y/%m/%d %H:%M:%S",
-    "%Y/%m/%d %H:%M",
-    "%Y/%m/%d",
-    "%Y-%m-%dT%H:%M:%S",
-    "%Y-%m-%dT%H:%M",
-    "%H:%M:%S",
-    "%H:%M",
-]
-
-# 相对时间单位换算(秒)
-UNIT_SECONDS = {
-    "s": 1,
-    "m": 60,
-    "h": 3600,
-    "d": 86400,
-}
+POLL_INTERVAL: int = 2  # 守护进程轮询间隔(秒)
+_server_process: Optional[subprocess.Popen[Any]] = None
 
 
-# ---------------------------------------------------------------------------
-# 工具函数
-# ---------------------------------------------------------------------------
-def ensure_remind_dir() -> None:
-    if not os.path.isdir(REMIND_DIR):
-        os.makedirs(REMIND_DIR, exist_ok=True)
-
-
-def is_process_alive(pid: int) -> bool:
-    """检查进程是否存活(跨平台, 不真正发送信号)"""
-    if pid <= 0:
-        return False
-    if is_windows():
-        return _win_process_alive(pid)
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
-def _win_process_alive(pid: int) -> bool:
-    """Windows 下用 OpenProcess + GetExitCodeProcess 判断进程是否存活。
-    os.kill(pid, 0) 在部分 Windows Python 构建上会直接崩溃, 故不使用。"""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        kernel32 = ctypes.windll.kernel32
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        STILL_ACTIVE = 259
-        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not handle:
-            return False
-        try:
-            exit_code = wintypes.DWORD()
-            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                return exit_code.value == STILL_ACTIVE
-            return False
-        finally:
-            kernel32.CloseHandle(handle)
-    except Exception:
-        # 兜底: 无法判断时保守认为存活, 避免重复拉起守护进程
-        return True
-
-
-def read_pid_file(path: str) -> Optional[int]:
-    if not os.path.exists(path):
-        return None
-    try:
-        with open(path, "r") as f:
-            content = f.read().strip()
-        return int(content) if content else None
-    except (ValueError, OSError):
-        return None
-
-
-# ---------------------------------------------------------------------------
-# 时间解析
-# ---------------------------------------------------------------------------
-def parse_relative(text: str) -> Optional[float]:
-    """解析相对时间, 如 +10m / 5m / +1h。返回未来时间戳, 无法解析返回 None"""
-    t = text.strip()
-    if t.startswith("+"):
-        t = t[1:]
-    # 形如 <数字><单位>
-    num = ""
-    unit = ""
-    for ch in t:
-        if ch.isdigit() or ch == ".":
-            num += ch
-        else:
-            unit += ch
-    if not num:
-        return None
-    unit = unit.strip().lower()
-    if unit not in UNIT_SECONDS:
-        return None
-    try:
-        delta = float(num) * UNIT_SECONDS[unit]
-    except ValueError:
-        return None
-    return time.time() + delta
-
-
-def parse_absolute(text: str) -> Optional[float]:
-    """解析绝对时间字符串。返回时间戳, 无法解析返回 None"""
-    t = text.strip()
-    for fmt in DATE_FORMATS:
-        try:
-            dt = datetime.strptime(t, fmt)
-        except ValueError:
-            continue
-        if fmt in ("%H:%M", "%H:%M:%S"):
-            # 仅时分/时分秒: 拼接今天的日期, 已过则顺延到明天
-            now = datetime.now()
-            dt = now.replace(hour=dt.hour, minute=dt.minute,
-                             second=dt.second, microsecond=0)
-            if dt <= now:
-                dt += timedelta(days=1)
-        return dt.timestamp()
-    return None
-
-
-def parse_time(text: str) -> float:
-    """解析提醒时间, 先尝试相对再尝试绝对。失败抛出 ValueError"""
-    text = (text or "").strip()
-    if not text:
-        raise ValueError("时间不能为空")
-    ts = parse_relative(text)
-    if ts is None:
-        ts = parse_absolute(text)
-    if ts is None:
-        raise ValueError("无法解析时间: %r (支持 +5m / 14:30 / 2026-07-15 14:30 等)" % text)
-    return ts
-
-
-# ---------------------------------------------------------------------------
-# 提醒数据模型 & DAO
-# ---------------------------------------------------------------------------
-@dataclass
-class Reminder:
-    """一条提醒记录"""
-    message: str
-    remind_time: float
-    snooze_min: int = DEFAULT_SNOOZE_MIN
-    status: str = "pending"          # pending / done
-    created_time: float = 0.0
-    id: int = 0
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "message": self.message,
-            "remind_time": self.remind_time,
-            "snooze_min": self.snooze_min,
-            "status": self.status,
-            "created_time": self.created_time,
-        }
-
-    @staticmethod
-    def from_dict(d: Dict[str, Any]) -> "Reminder":
-        return Reminder(
-            id=d.get("id", 0),
-            message=d.get("message", ""),
-            remind_time=d.get("remind_time", 0.0),
-            snooze_min=d.get("snooze_min", DEFAULT_SNOOZE_MIN),
-            status=d.get("status", "pending"),
-            created_time=d.get("created_time", 0.0),
-        )
-
-
-class ReminderDao:
-    """提醒数据的 JSONL 持久化层(DAO)"""
-
-    def __init__(self, path: str = REMINDERS_PATH) -> None:
-        self.path = path
-        self.store = JsonlStore(path)
-
-    def _read_all(self) -> List[Reminder]:
-        """读取全部提醒, 跳过空行与损坏行"""
-        result: List[Reminder] = []
-        for rec in self.store.read_all():
-            try:
-                result.append(Reminder.from_dict(rec))
-            except (AttributeError, TypeError):
-                continue
-        return result
-
-    def _write_all(self, items: List[Reminder]) -> None:
-        """整体重写文件(原子替换, 避免半写损坏)"""
-        self.store.write_all([it.to_dict() for it in items], atomic=True)
-
-    def add(self, remind_time: float, message: str, snooze_min: int) -> Reminder:
-        items = self._read_all()
-        new_id = max([it.id for it in items], default=0) + 1
-        r = Reminder(
-            id=new_id,
-            message=message,
-            remind_time=remind_time,
-            snooze_min=snooze_min,
-            status="pending",
-            created_time=time.time(),
-        )
-        items.append(r)
-        self._write_all(items)
-        return r
-
-    def list_all(self) -> List[Reminder]:
-        return sorted(self._read_all(), key=lambda x: x.remind_time)
-
-    def list_pending(self) -> List[Reminder]:
-        return [r for r in self.list_all() if r.status == "pending"]
-
-    def get_due(self) -> Optional[Reminder]:
-        """返回最早到期的一条待提醒(无则 None)"""
-        now = time.time()
-        due = [r for r in self._read_all()
-               if r.status == "pending" and r.remind_time <= now]
-        due.sort(key=lambda x: x.remind_time)
-        return due[0] if due else None
-
-    def get_by_id(self, rid: int) -> Optional[Reminder]:
-        for r in self._read_all():
-            if r.id == rid:
-                return r
-        return None
-
-    def update(self, rid: int, **changes: Any) -> bool:
-        items = self._read_all()
-        for it in items:
-            if it.id == rid:
-                for k, v in changes.items():
-                    setattr(it, k, v)
-                self._write_all(items)
-                return True
-        return False
-
-    def mark_done(self, rid: int) -> None:
-        self.update(rid, status="done")
-
-    def snooze(self, rid: int, snooze_min: int) -> None:
-        self.update(rid, remind_time=time.time() + snooze_min * 60)
-
-    def remove(self, rid: int) -> bool:
-        items = self._read_all()
-        new_items = [it for it in items if it.id != rid]
-        if len(new_items) == len(items):
-            return False
-        self._write_all(new_items)
-        return True
-
-
-# 模块级单例, 供 CLI / 守护进程共用
-dao = ReminderDao()
+def get_dao() -> ReminderDao:
+    """按需构造 DAO，避免 -h 时产生数据目录/文件写入等副作用。"""
+    return ReminderDao()
 
 
 # ---------------------------------------------------------------------------
@@ -315,7 +69,7 @@ dao = ReminderDao()
 # ---------------------------------------------------------------------------
 NOTIFY_TITLE = "提醒"
 
-# --- macOS ---------------------------------------------------------------
+
 def _ask_macos(message: str, snooze_min: int) -> str:
     """macOS: 通知中心无操作按钮, 用原生 Aqua 对话框获取选择(非 tkinter)"""
     snooze_label = "稍后提醒(%d分)" % snooze_min
@@ -329,7 +83,6 @@ def _ask_macos(message: str, snooze_min: int) -> str:
     return "snooze" if snooze_label in out else "close"
 
 
-# --- Linux ---------------------------------------------------------------
 def _ask_linux(message: str, snooze_min: int) -> str:
     """Linux: libnotify 通知 + 操作按钮(notify-send --action)"""
     snooze_label = "稍后提醒(%d分)" % snooze_min
@@ -342,7 +95,6 @@ def _ask_linux(message: str, snooze_min: int) -> str:
     return "snooze" if out == "snooze" else "close"
 
 
-# --- Windows -------------------------------------------------------------
 class RemindWindow:
     """置顶悬浮提醒弹窗(Tkinter), 返回 'close' 或 'snooze'"""
 
@@ -353,7 +105,7 @@ class RemindWindow:
 
         root = tk.Tk()
         self.root = root
-        root.title("提醒")
+        root.title(NOTIFY_TITLE)
         root.resizable(False, False)
 
         # 置顶悬浮
@@ -426,7 +178,6 @@ def _ask_windows(message: str, snooze_min: int) -> str:
     except Exception as e:  # pragma: no cover - Tkinter 异常兜底
         print("[提醒] %s" % message, file=sys.stderr)
         print("  (Tkinter 不可用: %s)" % e, file=sys.stderr)
-        # 兜底: 命令行确认
         print("  输入 s 稍后提醒, 其他键关闭:", end=" ", flush=True)
         try:
             ans = input().strip().lower()
@@ -435,13 +186,8 @@ def _ask_windows(message: str, snooze_min: int) -> str:
         return "snooze" if ans == "s" else "close"
 
 
-
 def show_reminder(message: str, snooze_min: int) -> str:
-    """弹出提醒并获取用户选择('close' / 'snooze')。
-
-    Windows 使用 Tkinter 弹窗, Linux 使用 libnotify, macOS 使用系统通知;
-    对应 UI 不可用时回退到命令行确认。
-    """
+    """弹出提醒并获取用户选择('close' / 'snooze')。"""
     try:
         if is_mac():
             return _ask_macos(message, snooze_min)
@@ -452,7 +198,6 @@ def show_reminder(message: str, snooze_min: int) -> str:
     except Exception as e:  # pragma: no cover - 系统通知异常兜底
         print("[提醒] %s" % message, file=sys.stderr)
         print("  (系统通知不可用: %s)" % e, file=sys.stderr)
-    # 兜底: 命令行确认
     print("[提醒] %s" % message)
     print("  输入 s 稍后提醒, 其他键关闭:", end=" ", flush=True)
     try:
@@ -466,11 +211,13 @@ def show_reminder(message: str, snooze_min: int) -> str:
 # 弹窗锁 (跨进程保证同一时刻只有一个弹窗)
 # ---------------------------------------------------------------------------
 def acquire_popup_lock() -> bool:
-    pid = read_pid_file(POPUP_LOCK_PATH)
+    lock_path = get_popup_lock_path()
+    pid = read_pid_file(lock_path)
     if pid is not None and is_process_alive(pid):
         return False
     try:
-        with open(POPUP_LOCK_PATH, "w") as f:
+        ensure_remind_dir()
+        with open(lock_path, "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
         return True
     except OSError:
@@ -479,8 +226,9 @@ def acquire_popup_lock() -> bool:
 
 def release_popup_lock() -> None:
     try:
-        if os.path.exists(POPUP_LOCK_PATH):
-            os.remove(POPUP_LOCK_PATH)
+        lock_path = get_popup_lock_path()
+        if os.path.exists(lock_path):
+            os.remove(lock_path)
     except OSError:
         pass
 
@@ -488,165 +236,51 @@ def release_popup_lock() -> None:
 # ---------------------------------------------------------------------------
 # 守护进程
 # ---------------------------------------------------------------------------
-def daemon_running() -> bool:
-    pid = read_pid_file(DAEMON_PID_PATH)
-    return pid is not None and is_process_alive(pid)
-
-
 def write_daemon_pid() -> None:
     ensure_remind_dir()
-    with open(DAEMON_PID_PATH, "w") as f:
+    with open(get_daemon_pid_path(), "w", encoding="utf-8") as f:
         f.write(str(os.getpid()))
 
 
-def _remove_pid_file(path: str) -> None:
-    try:
-        if os.path.exists(path):
-            os.remove(path)
-    except OSError:
-        pass
-
-
-def kill_process(pid: int) -> bool:
-    """向指定进程发送终止信号, 成功返回 True。跨平台实现。"""
-    if pid <= 0:
-        return False
-    if is_windows():
-        # Windows 下 os.kill(SIGTERM) 不可靠, 用 taskkill 强杀(含子进程树)
-        proc = subprocess.run(
-            ["taskkill", "/PID", str(pid), "/F", "/T"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        return proc.returncode == 0
-    try:
-        import signal
-        os.kill(pid, signal.SIGTERM)
-        return True
-    except OSError:
-        return False
-
-
-def stop_daemon() -> bool:
-    """关闭后台守护进程(若存在)。返回是否真正发起了终止。"""
-    pid = read_pid_file(DAEMON_PID_PATH)
-    if pid is None:
-        print("守护进程未运行(无 pid 文件)")
-        return False
-    if not is_process_alive(pid):
-        print("守护进程已退出(pid=%d), 清理残留 pid 文件" % pid)
-        _remove_pid_file(DAEMON_PID_PATH)
-        return False
-    if kill_process(pid):
-        # 等待退出(最长约 5 秒)
-        for _ in range(25):
-            if not is_process_alive(pid):
-                break
-            time.sleep(0.2)
-        _remove_pid_file(DAEMON_PID_PATH)
-        print("已关闭守护进程(pid=%d)" % pid)
-        return True
-    print("无法关闭守护进程(pid=%d), 请手动结束该进程" % pid)
-    return False
-
-
-def _resolve_real_python_exe() -> str:
-    """返回当前进程真实加载的解释器路径(避开 Windows Store 别名)。
-
-    Microsoft Store 安装的 Python 在 WindowsApps 下放置的是 App Execution
-    Alias(python.exe/pythonw.exe 占位文件, 实为控制台子系统桩), 用它后台拉起
-    进程会额外弹出一个终端窗口。GetModuleFileName(0) 能拿到真正被加载的二进制
-    (如 C:\\Program Files\\WindowsApps\\...\\python3.11.exe), 从而绕开别名。
-    """
-    if not is_windows():
-        return sys.executable
-    try:
-        import ctypes
-        buf = ctypes.create_unicode_buffer(1024)
-        n = ctypes.windll.kernel32.GetModuleFileNameW(0, buf, 1024)
-        if n > 0 and os.path.exists(buf.value):
-            return buf.value
-    except Exception:
-        pass
-    return sys.executable
-
-
-def _get_python_exe() -> str:
-    """返回用于拉起守护进程的解释器, 优先无控制台窗口的 pythonw。
-
-    必须避开 Microsoft Store 的 App Execution Alias: 其 WindowsApps 下的
-    pythonw.exe 占位文件本身是控制台子系统, 会弹出终端窗口; 改用真实安装目录里
-    的 pythonw.exe 即无此问题。
-    """
-    if not is_windows():
-        return sys.executable
-    exe = _resolve_real_python_exe()
-    d = os.path.dirname(exe)
-    stem, _ = os.path.splitext(os.path.basename(exe))
-    if stem.endswith("w"):
-        # 当前已是 pythonw(无控制台), 直接复用
-        return exe
-    for candidate in ("pythonw.exe", stem + "w.exe"):
-        p = os.path.join(d, candidate)
-        if os.path.exists(p):
-            return p
-    return exe
-
-
-def start_daemon() -> None:
-    """如果守护进程未运行则拉起一个(后台, 无控制台)"""
-    if daemon_running():
-        return
-    script = os.path.abspath(__file__)
-    python_exe = _get_python_exe()
-    ensure_remind_dir()
-    logf = open(DAEMON_LOG_PATH, "a", encoding="utf-8")
-    try:
-        if is_windows():
-            DETACHED = 0x00000008 | 0x00000200  # CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
-            subprocess.Popen(
-                [python_exe, script, "daemon"],
-                stdout=logf, stderr=logf,
-                creationflags=DETACHED, close_fds=True,
-            )
-        else:
-            subprocess.Popen(
-                [python_exe, script, "daemon"],
-                stdout=logf, stderr=logf,
-                start_new_session=True, close_fds=True,
-            )
-    finally:
-        logf.close()
-
-
 def run_daemon() -> None:
-    """调度循环: 轮询到期提醒并弹出 GUI, 同一时刻只弹一个窗"""
+    """调度循环: 原子认领到期提醒并弹窗, 同一时刻只弹一个窗。
+
+    浏览器通知模式下不主动认领 ``pending`` 提醒，让 Web 页面先处理；
+    仅当浏览器认领后超时未处理（如页面已关闭），才由桌面弹窗兜底。
+    """
+    dao = get_dao()
     write_daemon_pid()
     print("[daemon] 提醒守护进程已启动 (pid=%d)" % os.getpid(), flush=True)
     try:
         while True:
-            item = dao.get_due()
+            try:
+                browser_mode = dao.get_browser_notify()
+                item = dao.claim_due(
+                    channel=CHANNEL_DAEMON,
+                    include_pending=not browser_mode,
+                )
+            except RemindError as exc:
+                print("[daemon] 读取提醒失败: %s" % exc, file=sys.stderr, flush=True)
+                time.sleep(POLL_INTERVAL)
+                continue
             if item is not None:
                 if not acquire_popup_lock():
-                    # 已有弹窗在进行(极端情况), 稍后再试
                     time.sleep(POLL_INTERVAL)
                     continue
                 try:
                     choice = show_reminder(item.message, item.snooze_min)
                 finally:
                     release_popup_lock()
-                if choice == "close":
-                    dao.mark_done(item.id)
-                else:
-                    dao.snooze(item.id, item.snooze_min)
+                dao.resolve(item.id, choice)
             else:
                 time.sleep(POLL_INTERVAL)
     except KeyboardInterrupt:
         pass
     finally:
-        # 退出时清理自己的 pid 文件(仅当仍是自己)
-        pid = read_pid_file(DAEMON_PID_PATH)
-        if pid == os.getpid():
+        pid_path = get_daemon_pid_path()
+        if read_pid_file(pid_path) == os.getpid():
             try:
-                os.remove(DAEMON_PID_PATH)
+                os.remove(pid_path)
             except OSError:
                 pass
 
@@ -654,38 +288,172 @@ def run_daemon() -> None:
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-def _format_time(ts: float) -> str:
-    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+def _print_json(data: Any) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def cmd_add(args: argparse.Namespace) -> None:
     ts = parse_time(args.time)
-    r = dao.add(ts, args.message, args.snooze)
+    item = get_dao().add(ts, args.message, args.snooze)
     start_daemon()
-    print("已设置提醒 #%d: [%s] %s" % (r.id, _format_time(ts), args.message))
+    if args.json:
+        _print_json({"item": item.to_dict(), "daemon_running": daemon_running()})
+        return
+    print("已设置提醒 #%d: [%s] %s" % (item.id, format_time(ts), item.message))
     print("  (后台守护进程将在到期时弹窗提醒)")
 
 
 def cmd_list(args: argparse.Namespace) -> None:
-    items = dao.list_pending()
+    dao = get_dao()
+    items = dao.list_all("all" if args.all else "active")
+    if args.json:
+        _print_json({
+            "items": [it.to_dict() for it in items],
+            "stats": dao.stats(),
+            "daemon_running": daemon_running(),
+            "browser_notify": dao.get_browser_notify(),
+        })
+        return
     if not items:
         print("当前没有提醒")
         return
-    print("%-4s %-19s %-6s %s" % ("ID", "时间", "状态", "文案"))
+    print("%-4s %-19s %-10s %-6s %s" % ("ID", "时间", "状态", "稍后", "文案"))
     for it in items:
-        print("%-4d %-19s %-6s %s" % (
-            it.id, _format_time(it.remind_time), it.status, it.message))
+        label = {"pending": "待提醒", "triggered": "提醒中", "done": "已完成"}.get(
+            it.status, it.status)
+        print("%-4d %-19s %-10s %-6d %s" % (
+            it.id, format_time(it.remind_time), label, it.snooze_min, it.message))
+    stats = dao.stats()
+    print("--- 共 %d 条: 待提醒 %d, 提醒中 %d, 已完成 %d ---" % (
+        stats["total"], stats["pending"], stats["triggered"], stats["done"]))
 
 
 def cmd_remove(args: argparse.Namespace) -> None:
-    if dao.remove(args.id):
+    if get_dao().remove(args.id):
         print("已删除提醒 #%d" % args.id)
     else:
         print("未找到提醒 #%d" % args.id)
 
 
+def cmd_done(args: argparse.Namespace) -> None:
+    dao = get_dao()
+    item = dao.get_by_id(args.id)
+    if item is None:
+        print("未找到提醒 #%d" % args.id)
+        return
+    dao.resolve(args.id, "close")
+    print("已完成提醒 #%d: %s" % (item.id, item.message))
+
+
+def cmd_snooze(args: argparse.Namespace) -> None:
+    dao = get_dao()
+    item = dao.get_by_id(args.id)
+    if item is None:
+        print("未找到提醒 #%d" % args.id)
+        return
+    minutes = args.minutes if args.minutes is not None else item.snooze_min
+    updated = dao.resolve(args.id, "snooze", minutes)
+    print("提醒 #%d 已顺延至: [%s] %s" % (
+        updated.id, format_time(updated.remind_time), updated.message))
+
+
+def cmd_clear(args: argparse.Namespace) -> None:
+    if args.done:
+        count = get_dao().clear_done()
+        print("已清空 %d 条已完成提醒" % count)
+    else:
+        dao = get_dao()
+        items = dao.list_all()
+        for item in items:
+            dao.remove(item.id)
+        print("已清空 %d 条提醒" % len(items))
+
+
+def cmd_status(args: argparse.Namespace) -> None:
+    dao = get_dao()
+    info: Dict[str, Any] = {
+        "data_file": resolve_remind_path(),
+        "daemon_running": daemon_running(),
+        "browser_notify": dao.get_browser_notify(),
+        "stats": dao.stats(),
+        "claim_timeout": CLAIM_TIMEOUT,
+    }
+    if args.json:
+        _print_json(info)
+        return
+    print("数据文件: " + info["data_file"])
+    print("守护进程: " + ("运行中" if info["daemon_running"] else "未运行"))
+    print("通知模式: " + ("浏览器通知" if info["browser_notify"] else "桌面弹窗"))
+    stats = info["stats"]
+    print("提醒统计: 共 %d 条 (待提醒 %d / 提醒中 %d / 已完成 %d)" % (
+        stats["total"], stats["pending"], stats["triggered"], stats["done"]))
+
+
+def _tool_dir() -> str:
+    """返回 web-tools 目录（页面与 WSGI 脚本所在目录）。"""
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(repo_root, "duck_rush", "web-tools")
+
+
+def _open_browser(url: str) -> bool:
+    system = platform.system()
+    try:
+        if system == "Windows":
+            subprocess.run(["start", "", url], shell=True, check=True)
+        elif system == "Darwin":
+            subprocess.run(["open", url], check=True)
+        elif system == "Linux":
+            subprocess.run(["xdg-open", url], check=True)
+        else:
+            print("错误: 不支持的操作系统 %s" % system, file=sys.stderr)
+            return False
+        print("已打开浏览器: " + url)
+        return True
+    except (subprocess.CalledProcessError, OSError) as exc:
+        print("错误: 打开浏览器失败 - %s" % exc, file=sys.stderr)
+        return False
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    """复用 duck-server 打开提醒页面（端口未监听时按 duck-server 规则拉起）。"""
+    global _server_process
+    port = resolve_port(args.port)
+    url = "http://localhost:%d/pages/remind.html" % port
+    tool_dir = _tool_dir()
+    server_script = os.path.join(tool_dir, "duck-server.py")
+
+    if server_launcher.is_port_in_use(port):
+        print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+        return 0 if (args.no_browser or _open_browser(url)) else 1
+
+    _server_process = server_launcher.start_server(port, server_script, cwd=tool_dir)
+    if _server_process is None:
+        if server_launcher.is_port_in_use(port):
+            print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+            return 0 if (args.no_browser or _open_browser(url)) else 1
+        return 1
+
+    if not args.no_browser and not _open_browser(url):
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        return 1
+
+    print("提醒页面地址: " + url)
+    print("数据文件: " + resolve_remind_path())
+    print("按 Ctrl+C 停止服务")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\n正在停止提醒 Web 服务...")
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        print("服务已停止")
+    return 0
+
+
 def cmd_stop(args: argparse.Namespace) -> None:
-    stop_daemon()
+    stop_daemon(verbose=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -693,12 +461,15 @@ def build_parser() -> argparse.ArgumentParser:
         description="命令行提醒工具",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=("示例:\n"
-                "  duck-remind.py add +5m 开会            # 5 分钟后提醒\n"
-                "  duck-remind.py add 14:30 喝水           # 今天 14:30 提醒\n"
-                "  duck-remind.py add 2026-07-15 14:30 提交周报 --snooze 10\n"
-                "  duck-remind.py list                     # 列出待提醒(含 ID)\n"
-                "  duck-remind.py remove 3                 # 删除 ID 为 3 的提醒\n"
-                "  duck-remind.py stop                     # 关闭后台守护进程\n"
+                "  duck-remind add +5m 开会            # 5 分钟后提醒\n"
+                "  duck-remind add 14:30 喝水           # 今天 14:30 提醒\n"
+                "  duck-remind add 2026-07-15 14:30 提交周报 --snooze 10\n"
+                "  duck-remind list                     # 列出待提醒(含 ID)\n"
+                "  duck-remind done 3                   # 标记完成\n"
+                "  duck-remind snooze 3 10              # 推迟 10 分钟\n"
+                "  duck-remind remove 3                 # 删除 ID 为 3 的提醒\n"
+                "  duck-remind web                      # 启动 Web 页面(支持浏览器通知)\n"
+                "  duck-remind stop                     # 关闭后台守护进程\n"
                 "各子命令加 -h 可查看详细时间格式与参数, 如: duck-remind.py add -h"))
     sub = parser.add_subparsers(dest="command")
 
@@ -707,7 +478,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=("设置提醒。\n"
                      "时间格式:\n"
-                     "  相对: +10s / +5m / +1h / +1d          (数字+单位)\n"
+                     "  相对: +10s / +5m / +1h / +1d / 5分钟     (数字+单位)\n"
                      "  绝对: 14:30 / 2026-07-15 14:30 / 2026/07/15 14:30 / 2026-07-15T14:30\n"
                      "示例:\n"
                      "  duck-remind.py add +5m 开会\n"
@@ -717,13 +488,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("message", help="提醒文案")
     p_add.add_argument("--snooze", type=int, default=DEFAULT_SNOOZE_MIN,
                        help="稍后提醒推迟分钟数(默认 %d)" % DEFAULT_SNOOZE_MIN)
+    p_add.add_argument("--json", action="store_true", help="以 JSON 输出")
     p_add.set_defaults(func=cmd_add)
 
-    p_list = sub.add_parser("list", help="列出提醒")
+    p_list = sub.add_parser("list", aliases=["ls"], help="列出提醒")
+    p_list.add_argument("--all", action="store_true", help="包含已完成的提醒")
+    p_list.add_argument("--json", action="store_true", help="以 JSON 输出")
     p_list.set_defaults(func=cmd_list)
 
+    p_done = sub.add_parser("done", help="标记提醒完成")
+    p_done.add_argument("id", type=int, help="提醒 ID")
+    p_done.set_defaults(func=cmd_done)
+
+    p_snooze = sub.add_parser("snooze", help="稍后提醒")
+    p_snooze.add_argument("id", type=int, help="提醒 ID")
+    p_snooze.add_argument("minutes", type=int, nargs="?", default=None,
+                          help="推迟分钟数(默认沿用该提醒的设置)")
+    p_snooze.set_defaults(func=cmd_snooze)
+
     p_rm = sub.add_parser(
-        "remove", help="删除提醒",
+        "remove", aliases=["rm"], help="删除提醒",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=("删除指定 ID 的提醒。\n"
                      "示例:\n"
@@ -731,6 +515,21 @@ def build_parser() -> argparse.ArgumentParser:
                      "  duck-remind.py remove 3  # 删除 ID 为 3 的提醒"))
     p_rm.add_argument("id", type=int, help="提醒 ID(可用 list 命令查看)")
     p_rm.set_defaults(func=cmd_remove)
+
+    p_clear = sub.add_parser("clear", help="清空提醒")
+    p_clear.add_argument("--done", action="store_true", help="仅清空已完成")
+    p_clear.set_defaults(func=cmd_clear)
+
+    p_web = sub.add_parser("web", help="打开 Web 页面（复用 duck-server，支持浏览器通知）")
+    p_web.add_argument("--port", "-p", type=int, default=None,
+                       help="HTTP 端口 (优先级: 参数 > %s > 默认值 %d)" % (
+                           PORT_ENV_VAR, DEFAULT_PORT))
+    p_web.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    p_web.set_defaults(func=cmd_web)
+
+    p_status = sub.add_parser("status", help="查看服务与通知模式")
+    p_status.add_argument("--json", action="store_true", help="以 JSON 输出")
+    p_status.set_defaults(func=cmd_status)
 
     p_daemon = sub.add_parser("daemon", help="后台调度(内部)")
     p_daemon.set_defaults(func=lambda a: run_daemon())
@@ -741,14 +540,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> None:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         parser.print_help()
-        return
-    args.func(args)
+        return 0
+    try:
+        result = args.func(args)
+        return int(result) if result is not None else 0
+    except RemindError as exc:
+        print("错误: %s" % exc, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

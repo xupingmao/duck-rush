@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Todo 管理 · 移动版</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="mobile.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button class="top-btn back" id="backBtn" title="返回">←</button>
+      <div class="top-title" id="topTitle">项目</div>
+      <button class="top-btn add" id="addBtn" title="新建">＋</button>
+    </header>
+
+    <main class="view" id="view"></main>
+  </div>
+
+  <div class="float-tools">
+    <button class="btn btn-ghost float-btn" id="themeToggle" title="切换深浅主题">🌙</button>
+    <button class="btn btn-ghost float-btn" id="modeToggle" title="切换到 PC 版">🖥️</button>
+  </div>
+
+  <div class="modal-mask" id="modalMask" hidden>
+    <div class="modal" id="modal"></div>
+  </div>
+
+  <script src="store.js"></script>
+  <script src="mobile.js"></script>
+</body>
+</html>

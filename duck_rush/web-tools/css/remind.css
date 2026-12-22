@@ -1,0 +1,289 @@
+/* ============================================================
+ * remind.css — 提醒事项页面（与 web-tools shell 主题一致）
+ * ============================================================ */
+
+:root {
+  --bg-grad-1: #1a1d2e;
+  --bg-grad-2: #0f1117;
+  --accent: #7c5cff;
+  --accent-2: #22d3ee;
+  --text: #e7e9ee;
+  --text-dim: #9aa0ad;
+  --border: rgba(255, 255, 255, 0.10);
+  --panel-bg: rgba(255, 255, 255, 0.05);
+  --panel-hover: rgba(255, 255, 255, 0.08);
+  --danger: #f87171;
+  --warn-bg: rgba(251, 191, 36, 0.16);
+  --warn-text: #fcd34d;
+  --warn-border: rgba(251, 191, 36, 0.45);
+  --ok-bg: rgba(34, 197, 94, 0.16);
+  --ok-text: #86efac;
+}
+
+:root[data-theme="light"] {
+  --bg-grad-1: #f5f6fb;
+  --bg-grad-2: #e8ebf4;
+  --accent: #6d4bff;
+  --accent-2: #0ea5b7;
+  --text: #1c2030;
+  --text-dim: #5b6472;
+  --border: rgba(15, 23, 42, 0.12);
+  --panel-bg: rgba(255, 255, 255, 0.72);
+  --panel-hover: rgba(255, 255, 255, 0.92);
+  --danger: #dc2626;
+  --warn-bg: rgba(251, 191, 36, 0.14);
+  --warn-text: #92400e;
+  --warn-border: rgba(217, 119, 6, 0.38);
+  --ok-bg: rgba(34, 197, 94, 0.12);
+  --ok-text: #15803d;
+}
+
+* { box-sizing: border-box; }
+
+html, body { min-height: 100%; margin: 0; }
+
+body {
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+  color: var(--text);
+  background:
+    radial-gradient(1000px 500px at 10% -10%, rgba(124, 92, 255, 0.16), transparent 60%),
+    radial-gradient(900px 450px at 110% 0%, rgba(34, 211, 238, 0.10), transparent 55%),
+    linear-gradient(160deg, var(--bg-grad-1), var(--bg-grad-2));
+  background-attachment: fixed;
+}
+
+.standalone-only { display: none; }
+body.standalone .standalone-only { display: inline-flex; }
+
+.remind-app {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.remind-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.remind-title { display: flex; align-items: center; gap: 12px; }
+.remind-logo { font-size: 28px; line-height: 1; }
+.remind-title h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: 0.3px; }
+.remind-subtitle { margin: 2px 0 0; color: var(--text-dim); font-size: 13px; }
+.remind-header-actions { display: flex; align-items: center; gap: 8px; }
+
+.remind-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  white-space: nowrap;
+}
+.remind-btn:hover { background: var(--panel-hover); border-color: var(--accent); }
+.remind-btn:active { transform: translateY(1px); }
+.remind-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.remind-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.remind-btn.primary:hover { filter: brightness(1.08); }
+.remind-btn.ghost { background: transparent; }
+.remind-btn.danger { color: var(--danger); }
+.remind-btn.small { padding: 5px 10px; font-size: 12px; }
+
+.remind-input, .remind-select {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.remind-input::placeholder { color: var(--text-dim); }
+.remind-input:focus, .remind-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.16);
+}
+
+/* 浏览器通知状态条 */
+.remind-notify-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-bg);
+}
+.notify-bar-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.notify-icon { font-size: 22px; line-height: 1; }
+.notify-title { font-size: 13px; font-weight: 600; }
+.notify-title.granted { color: var(--ok-text); }
+.notify-title.denied { color: var(--danger); }
+.notify-hint { font-size: 12px; color: var(--text-dim); }
+.notify-bar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.notify-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.notify-switch input { accent-color: var(--accent); cursor: pointer; }
+
+/* 到期提醒浮动横幅 */
+.remind-active-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border: 1px solid var(--warn-border);
+  border-radius: 12px;
+  background: var(--warn-bg);
+}
+.alert-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.alert-body strong { font-size: 14px; color: var(--warn-text); }
+.alert-body span { font-size: 15px; word-break: break-word; }
+.alert-actions { display: flex; align-items: center; gap: 8px; }
+
+/* 新增表单 */
+.remind-create {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-bg);
+}
+.time-input { flex: 0 1 240px; min-width: 190px; }
+.msg-input { flex: 1 1 240px; min-width: 180px; }
+.remind-snooze-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.snooze-input { width: 68px; padding: 9px 8px; }
+
+.remind-quick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -8px; font-size: 12px; color: var(--text-dim); }
+.remind-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.remind-chip:hover { border-color: var(--accent); color: var(--text); }
+
+.remind-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.remind-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+}
+.remind-filter {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.remind-filter:hover { color: var(--text); }
+.remind-filter.active { background: var(--accent); color: #fff; }
+.remind-toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.search-input { width: 190px; }
+.remind-daemon { font-size: 12px; color: var(--text-dim); }
+
+.remind-notice {
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.remind-list { display: flex; flex-direction: column; gap: 10px; }
+.remind-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-bg);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.remind-item:hover { background: var(--panel-hover); border-color: rgba(124, 92, 255, 0.35); }
+.remind-item.done { opacity: 0.72; }
+.remind-item.done .remind-item-title { text-decoration: line-through; color: var(--text-dim); }
+.remind-item.due { border-color: var(--warn-border); background: var(--warn-bg); }
+
+.remind-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.remind-item-title { font-size: 15px; word-break: break-word; }
+.remind-item-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--text-dim); }
+.remind-badge { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.remind-badge.pending { background: var(--tag-bg, rgba(124, 92, 255, 0.18)); color: var(--accent); }
+.remind-badge.triggered { background: var(--warn-bg); color: var(--warn-text); }
+.remind-badge.done { background: var(--ok-bg); color: var(--ok-text); }
+.countdown.urgent { color: var(--danger); font-weight: 600; }
+
+.remind-item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.remind-empty {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--text-dim);
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}
+.empty-icon { font-size: 40px; margin-bottom: 8px; }
+.remind-empty p { margin: 0; font-size: 14px; }
+
+[hidden] { display: none !important; }
+
+@media (max-width: 640px) {
+  .remind-app { padding: 18px 14px 36px; }
+  .search-input, .time-input, .msg-input { width: 100%; }
+  .remind-item { flex-wrap: wrap; }
+}

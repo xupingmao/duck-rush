@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Todo 管理 · PC 版</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="pc.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- 侧边栏：项目 -->
+    <aside class="panel panel-projects">
+      <header class="panel-head">
+        <div class="panel-title">
+          <span class="logo-dot"></span>
+          <h1>项目</h1>
+        </div>
+        <button class="btn btn-add" id="addProjectBtn" title="新建项目">＋</button>
+      </header>
+      <div class="search-wrap">
+        <input type="search" id="projectSearch" placeholder="搜索项目…" />
+      </div>
+      <div class="sidebar-filter">
+        <div class="filter-group" id="projectFilter">
+          <button class="chip active" data-pfilter="all">全部</button>
+          <button class="chip" data-pfilter="active">进行中</button>
+          <button class="chip" data-pfilter="archived">归档</button>
+        </div>
+      </div>
+      <div class="project-list" id="projectList"></div>
+      <div class="panel-foot">
+        <span id="projectCount">0 个项目</span>
+      </div>
+    </aside>
+
+    <!-- 中栏：任务 -->
+    <section class="panel panel-tasks">
+      <header class="panel-head">
+        <div class="panel-title">
+          <span class="crumb" id="taskCrumb">未选择项目</span>
+        </div>
+        <div class="head-actions">
+          <div class="filter-group" id="taskFilter">
+            <button class="chip active" data-filter="all">全部</button>
+            <button class="chip" data-filter="todo">待办</button>
+            <button class="chip" data-filter="doing">进行中</button>
+            <button class="chip" data-filter="done">已完成</button>
+          </div>
+          <button class="btn btn-add" id="addTaskBtn" title="新建任务">＋</button>
+        </div>
+      </header>
+      <div class="task-subbar">
+        <div class="filter-label">优先级</div>
+        <div class="filter-group" id="prioFilter">
+          <button class="chip active" data-pfilter="all">全部</button>
+          <button class="chip" data-pfilter="high">高</button>
+          <button class="chip" data-pfilter="mid">中</button>
+          <button class="chip" data-pfilter="low">低</button>
+        </div>
+      </div>
+      <div class="task-progress" id="taskProgress"></div>
+      <div class="task-list" id="taskList"></div>
+    </section>
+
+    <!-- 右栏：评论 / 任务详情 -->
+    <aside class="panel panel-detail">
+      <header class="panel-head">
+        <div class="panel-title">
+          <span class="crumb" id="detailCrumb">任务详情</span>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" id="editTaskBtn" title="编辑任务">✏️</button>
+          <button class="btn btn-ghost btn-del" id="deleteTaskBtn" title="删除任务">🗑</button>
+        </div>
+      </header>
+      <div class="detail-body" id="detailBody"></div>
+    </aside>
+  </div>
+
+  <div class="float-tools">
+    <button class="btn btn-ghost float-btn" id="themeToggle" title="切换深浅主题">🌙</button>
+    <button class="btn btn-ghost float-btn" id="modeToggle" title="切换到移动版">📱</button>
+  </div>
+
+  <div class="modal-mask" id="modalMask" hidden>
+    <div class="modal" id="modal"></div>
+  </div>
+
+  <script src="store.js"></script>
+  <script src="pc.js"></script>
+</body>
+</html>

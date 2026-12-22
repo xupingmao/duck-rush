@@ -213,6 +213,20 @@ const menuConfig = [
         description: "三栏 Markdown 编辑器：左侧文件目录，中间编辑/预览，右侧大纲；附件上传到 md 同级 assets 目录。需要以 --http 模式启动工具中心。"
     },
     {
+        id: "todo",
+        name: "待办清单",
+        icon: "✅",
+        url: "pages/todo/pc.html",
+        description: "三栏 Todo 管理（项目 / 任务 / 评论），基于 WSGI 接口与 duck-todo CLI 共享数据；支持移动端切换与深浅主题。需要以 HTTP 模式启动。"
+    },
+    {
+        id: "remind",
+        name: "提醒事项",
+        icon: "⏰",
+        url: "pages/remind.html",
+        description: "基于 WSGI 接口的提醒事项，支持增删改查、到期倒计时与浏览器通知；与 duck-remind CLI / 守护进程共享数据。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [

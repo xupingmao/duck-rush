@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>待办</title>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var mode = params.get("mode");
+
+      // 默认按整窗宽度自动识别；宽度优先级高于任何历史偏好。
+      // （嵌入工作台时 iframe 宽度 = 窗口宽度 − 左侧导航栏，需把导航栏宽度加回）
+      if (!mode) {
+        var total = window.innerWidth;
+        var shellW = 220; // 与 shell.css 中 .topnav 宽度保持一致
+        try {
+          if (window.frameElement) {
+            var s = window.parent.document.querySelector(".topnav");
+            if (s && s.offsetWidth) shellW = s.offsetWidth;
+          }
+        } catch (e) {}
+        total += shellW;
+        mode = (total < 768) ? "mobile" : "pc";
+      }
+
+      var target = mode === "mobile" ? "mobile.html" : "pc.html";
+      location.replace(target);
+    })();
+  </script>
+</head>
+<body></body>
+</html>
