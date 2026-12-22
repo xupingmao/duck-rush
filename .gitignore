@@ -10,6 +10,7 @@
 __pycache__/
 
 /local/
+/.venv/
 /data/
 /lib_duck_rush/duck_rush.egg-info
 /lib_duck_rush/build

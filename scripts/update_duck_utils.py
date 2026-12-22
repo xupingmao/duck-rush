@@ -63,9 +63,9 @@ def find_venv_python() -> Optional[str]:
         except (OSError, ValueError):
             pass
     if os.name == "nt":
-        candidate = os.path.join(_REPO_ROOT, "local", "venv", "Scripts", "python.exe")
+        candidate = os.path.join(_REPO_ROOT, ".venv", "Scripts", "python.exe")
     else:
-        candidate = os.path.join(_REPO_ROOT, "local", "venv", "bin", "python")
+        candidate = os.path.join(_REPO_ROOT, ".venv", "bin", "python")
     return candidate if os.path.isfile(candidate) else None
 
 
@@ -229,7 +229,7 @@ def verify_import(python: str, site_packages: str) -> Tuple[bool, str]:
     if not output:
         return False, "import 成功但未返回模块路径"
     loaded = os.path.abspath(output)
-    # site-packages 可能位于仓库内的 local/venv 下，必须先认它，
+    # site-packages 可能位于仓库内的 .venv 下，必须先认它，
     # 否则 egg 会被外层仓库路径前缀误判成"源码"。
     site = os.path.abspath(site_packages)
     if loaded.lower().startswith(site.lower() + os.sep):

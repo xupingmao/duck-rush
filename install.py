@@ -106,8 +106,7 @@ FILE_PATH  = os.path.abspath(__file__)
 HOME_PATH  = get_user_home_path()
 DIR_PATH   = os.path.dirname(FILE_PATH)
 SRC_PATH   = os.path.join(DIR_PATH, "duck_rush")
-LOCAL_PATH = os.path.join(DIR_PATH, "local")
-VENV_DIR   = os.path.join(LOCAL_PATH, "venv")
+VENV_DIR   = os.path.join(DIR_PATH, ".venv")
 
 # 用户级安装目录（跨平台统一）：~/.duck-rush
 #   bin/   命令包装脚本（加入 PATH）
@@ -137,7 +136,6 @@ def ensure_venv() -> str:
         return venv_python
 
     print("创建Python虚拟环境: %s" % VENV_DIR)
-    makedirs(LOCAL_PATH)
     rc = run_cmd([sys.executable, "-m", "venv", VENV_DIR])
     if rc != 0 or not os.path.exists(venv_python):
         sys.stderr.write("创建虚拟环境失败，请确认当前Python支持 venv 模块\n")
