@@ -117,12 +117,12 @@
             cursor: pointer;
         }
 
-        /* 输入区：高度受限，把剩余空间留给结果 */
+        /* 输入区：保证足够编辑空间，同时把剩余空间留给结果 */
         .layout {
             display: flex;
             gap: 12px;
             padding: 12px;
-            height: clamp(150px, 26vh, 300px);
+            height: clamp(240px, 38vh, 480px);
             flex: 0 0 auto;
         }
 
@@ -216,6 +216,46 @@
             color: #1565c0;
         }
 
+        /* 差异类型筛选 */
+        .filter-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 12px;
+            padding: 8px 10px;
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 6px;
+        }
+
+        .filter-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: #495057;
+        }
+
+        .filter-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: #555;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .filter-item input {
+            cursor: pointer;
+        }
+
+        .filter-item .badge {
+            padding: 2px 10px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
         .diff-table {
             width: 100%;
             border-collapse: collapse;
@@ -226,16 +266,17 @@
         .diff-table th {
             text-align: left;
             padding: 10px 12px;
-            background: #34495e;
-            color: #ecf0f1;
+            background: #f1f3f5;
+            color: #495057;
             font-weight: 600;
+            border-bottom: 1px solid #dee2e6;
             position: sticky;
             top: 0;
         }
 
         .diff-table td {
             padding: 6px 12px;
-            border-bottom: 1px solid #eee;
+            border-bottom: 1px solid #eceef0;
             vertical-align: top;
             word-break: break-all;
             white-space: pre-wrap;
@@ -243,8 +284,9 @@
 
         .diff-table .col-path {
             width: 32%;
-            color: #fff;
-            background: #34495e;
+            color: #495057;
+            background: #f8f9fa;
+            font-weight: 600;
         }
 
         .diff-table .col-val {
@@ -252,35 +294,35 @@
         }
 
         .row-added {
-            background: #e8f5e9;
+            background: #f1f8f3;
         }
 
         .row-added .col-val-right {
-            color: #2e7d32;
+            color: #1e7a3c;
         }
 
         .row-removed {
-            background: #fdecea;
+            background: #fdf2f1;
         }
 
         .row-removed .col-val-left {
-            color: #c62828;
+            color: #b3261e;
         }
 
         .row-modified {
-            background: #fff8e1;
+            background: #fff9ec;
         }
 
         .row-modified .col-val-left {
-            color: #c62828;
+            color: #b3261e;
         }
 
         .row-modified .col-val-right {
-            color: #b26a00;
+            color: #9a6700;
         }
 
         .row-unchanged {
-            color: #666;
+            color: #6c757d;
         }
 
         .empty-hint {
@@ -334,7 +376,7 @@
             }
 
             textarea.form-control {
-                min-height: 160px;
+                min-height: 240px;
             }
 
             .options {
@@ -391,6 +433,13 @@
 
         <div class="result-section">
             <div class="summary" id="summary"></div>
+            <div class="filter-bar">
+                <span class="filter-label">按类型筛选</span>
+                <label class="filter-item"><input type="checkbox" data-filter="added" checked> <span class="badge badge-added">新增 <span id="filter-count-added">0</span></span></label>
+                <label class="filter-item"><input type="checkbox" data-filter="removed" checked> <span class="badge badge-removed">删除 <span id="filter-count-removed">0</span></span></label>
+                <label class="filter-item"><input type="checkbox" data-filter="modified" checked> <span class="badge badge-modified">修改 <span id="filter-count-modified">0</span></span></label>
+                <label class="filter-item"><input type="checkbox" data-filter="unchanged" checked> <span class="badge badge-same">未变更 <span id="filter-count-unchanged">0</span></span></label>
+            </div>
             <div id="diffResult">
                 <div class="empty-hint">点击「比较」查看两份 JSON 的差异</div>
             </div>
@@ -408,7 +457,6 @@
             return {
                 ignoreArrayOrder: $('opt-ignore-order').checked,
                 ignoreWhitespace: $('opt-ignore-space').checked,
-                onlyDiff: $('opt-only-diff').checked,
                 parseEmbedded: $('opt-parse-embedded').checked
             };
         }
@@ -541,13 +589,15 @@
             };
         }
 
-        // 收集叶子差异节点
-        function collectRows(node, options, rows) {
+        var allRows = [];
+        var filters = { added: true, removed: true, modified: true, unchanged: true };
+
+        // 收集全部叶子节点，筛选交给表格渲染统一处理
+        function collectRows(node, rows) {
             if (node.children) {
-                node.children.forEach(function (c) { collectRows(c, options, rows); });
+                node.children.forEach(function (c) { collectRows(c, rows); });
                 return;
             }
-            if (options.onlyDiff && node.status === 'unchanged') return;
             rows.push(node);
         }
 
@@ -561,16 +611,32 @@
         function renderDiff(leftObj, rightObj, options) {
             var root = buildDiff(leftObj, rightObj, '', '', false, options);
             var rows = [];
-            collectRows(root, options, rows);
+            collectRows(root, rows);
+            allRows = rows;
 
             var counts = { added: 0, removed: 0, modified: 0, unchanged: 0 };
             rows.forEach(function (r) { counts[r.status]++; });
 
             renderSummary(counts, rows.length);
+            updateFilterCounts(counts);
+            renderFilteredTable();
+        }
 
+        function updateFilterCounts(counts) {
+            Object.keys(counts).forEach(function (status) {
+                var el = $('filter-count-' + status);
+                if (el) el.textContent = String(counts[status]);
+            });
+        }
+
+        function renderFilteredTable() {
+            var rows = allRows.filter(function (r) { return filters[r.status]; });
             var box = $('diffResult');
             if (rows.length === 0) {
-                box.innerHTML = '<div class="empty-hint">两份 JSON 完全相同，没有差异</div>';
+                var hint = allRows.length === 0
+                    ? '两份 JSON 完全相同，没有差异'
+                    : '没有符合筛选条件的字段';
+                box.innerHTML = '<div class="empty-hint">' + hint + '</div>';
                 return;
             }
 
@@ -700,7 +766,32 @@
             $('json-left').value = '';
             $('json-right').value = '';
             $('summary').innerHTML = '';
+            allRows = [];
+            updateFilterCounts({ added: 0, removed: 0, modified: 0, unchanged: 0 });
             $('diffResult').innerHTML = '<div class="empty-hint">点击「比较」查看两份 JSON 的差异</div>';
+        }
+
+        function syncFilterCheckboxes() {
+            Object.keys(filters).forEach(function (status) {
+                var el = document.querySelector('input[data-filter="' + status + '"]');
+                if (el) el.checked = filters[status];
+            });
+            $('opt-only-diff').checked = !filters.unchanged;
+        }
+
+        function bindFilterEvents() {
+            document.querySelectorAll('input[data-filter]').forEach(function (el) {
+                el.addEventListener('change', function () {
+                    filters[el.getAttribute('data-filter')] = el.checked;
+                    $('opt-only-diff').checked = !filters.unchanged;
+                    renderFilteredTable();
+                });
+            });
+            $('opt-only-diff').addEventListener('change', function () {
+                filters.unchanged = !this.checked;
+                syncFilterCheckboxes();
+                renderFilteredTable();
+            });
         }
 
         function showToast(message, type) {
@@ -714,6 +805,8 @@
                 setTimeout(function () { document.body.removeChild(toast); }, 300);
             }, 2000);
         }
+
+        bindFilterEvents();
     </script>
 </body>
 </html>
