@@ -56,8 +56,7 @@
             <div class="proj-sub">${p.tasks.length} 个任务 · ${done} 已完成</div>
           </div>
           <div class="proj-actions">
-            <button class="icon-btn" data-rename-proj="${p.id}" title="重命名">✎</button>
-            <button class="icon-btn" data-edit-proj="${p.id}" title="编辑项目">⚙</button>
+            <button class="icon-btn" data-edit-proj="${p.id}" title="编辑项目（可重命名）">✎</button>
             <button class="icon-btn icon-del" data-del-proj="${p.id}" title="删除">🗑</button>
           </div>
         </div>`;
@@ -216,8 +215,6 @@
 
   /* ---------- 列表点击委托 ---------- */
   view.addEventListener("click", (e) => {
-    const rp = e.target.closest("[data-rename-proj]");
-    if (rp) { e.stopPropagation(); renameProject(getProject(state.projects, rp.dataset.renameProj)); return; }
     const pe = e.target.closest("[data-edit-proj]");
     if (pe) { e.stopPropagation(); projectForm(getProject(state.projects, pe.dataset.editProj)); return; }
     const pd = e.target.closest("[data-del-proj]");
@@ -281,10 +278,12 @@
         modal.querySelectorAll(".swatch-opt").forEach((x) => x.classList.remove("sel"));
         s.classList.add("sel"); color = s.dataset.color;
       }));
+    const nameInput = $("#f-name");
+    if (existing) { nameInput.focus(); nameInput.select(); }
     $("#f-cancel").addEventListener("click", closeModal);
-    $("#f-save").addEventListener("click", () => {
-      const name = $("#f-name").value.trim();
-      if (!name) { $("#f-name").focus(); return; }
+    const submit = () => {
+      const name = nameInput.value.trim();
+      if (!name) { nameInput.focus(); return; }
       const desc = $("#f-desc").value.trim();
       const status = $("#f-status-proj").value;
       if (existing) {
@@ -295,35 +294,9 @@
         state.selectedProjectId = np.id;
       }
       save(); closeModal(); render();
-    });
-  }
-
-  function renameProject(existing) {
-    if (!existing) return;
-    openModal(`
-      <h3>重命名项目</h3>
-      <div class="field">
-        <label>新名称</label>
-        <input id="f-name" value="${esc(existing.name)}" placeholder="输入新的项目名称" />
-      </div>
-      <div class="modal-actions">
-        <button class="btn-ghost-cancel" id="f-details">编辑其他信息…</button>
-        <span style="flex:1"></span>
-        <button class="btn-ghost-cancel" id="f-cancel">取消</button>
-        <button class="btn btn-primary" id="f-save">重命名</button>
-      </div>`);
-    const input = $("#f-name");
-    input.focus(); input.select();
-    const submit = () => {
-      const name = input.value.trim();
-      if (!name) { input.focus(); return; }
-      existing.name = name;
-      save(); closeModal(); render();
     };
     $("#f-save").addEventListener("click", submit);
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
-    $("#f-cancel").addEventListener("click", closeModal);
-    $("#f-details").addEventListener("click", () => projectForm(existing));
+    nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   }
 
   function taskForm(existing) {

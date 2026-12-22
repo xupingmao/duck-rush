@@ -33,13 +33,13 @@
             <span class="project-swatch" style="background:${p.color}"></span>
             <div class="project-meta">
               <div class="project-name-row">
-                <span class="project-name" data-rename-name="${p.id}" title="双击重命名">${esc(p.name)}</span>
+                <span class="project-name" title="双击编辑项目">${esc(p.name)}</span>
                 <span class="proj-status ${ps.cls}">${ps.label}</span>
               </div>
               <div class="project-sub">${p.tasks.length} 个任务 · ${done} 已完成</div>
             </div>
             <div class="project-actions">
-              <button class="project-rename" data-rename="${p.id}" title="重命名项目">✎</button>
+              <button class="project-rename" data-rename="${p.id}" title="编辑项目（可重命名）">✎</button>
               <button class="project-del" data-del="${p.id}" title="删除项目">✕</button>
             </div>
           </div>`;
@@ -229,10 +229,12 @@
         modal.querySelectorAll(".swatch-opt").forEach((x) => x.classList.remove("sel"));
         s.classList.add("sel"); color = s.dataset.color;
       }));
+    const nameInput = $("#f-name");
+    if (existing) { nameInput.focus(); nameInput.select(); }
     $("#f-cancel").addEventListener("click", closeModal);
-    $("#f-save").addEventListener("click", () => {
-      const name = $("#f-name").value.trim();
-      if (!name) { $("#f-name").focus(); return; }
+    const submit = () => {
+      const name = nameInput.value.trim();
+      if (!name) { nameInput.focus(); return; }
       const desc = $("#f-desc").value.trim();
       const status = $("#f-status-proj").value;
       if (existing) {
@@ -243,35 +245,9 @@
         state.selectedProjectId = np.id;
       }
       save(); closeModal(); renderAll();
-    });
-  }
-
-  function renameProject(existing) {
-    if (!existing) return;
-    openModal(`
-      <h3>重命名项目</h3>
-      <div class="field">
-        <label>新名称</label>
-        <input id="f-name" value="${esc(existing.name)}" placeholder="输入新的项目名称" />
-      </div>
-      <div class="modal-actions">
-        <button class="btn-ghost-cancel" id="f-details">编辑其他信息…</button>
-        <span style="flex:1"></span>
-        <button class="btn-ghost-cancel" id="f-cancel">取消</button>
-        <button class="btn btn-primary" id="f-save">重命名</button>
-      </div>`);
-    const input = $("#f-name");
-    input.focus(); input.select();
-    const submit = () => {
-      const name = input.value.trim();
-      if (!name) { input.focus(); return; }
-      existing.name = name;
-      save(); closeModal(); renderAll();
     };
     $("#f-save").addEventListener("click", submit);
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
-    $("#f-cancel").addEventListener("click", closeModal);
-    $("#f-details").addEventListener("click", () => projectForm(existing));
+    nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   }
 
   function taskForm(existing) {
@@ -363,7 +339,7 @@
       const ren = e.target.closest("[data-rename]");
       if (ren) {
         e.stopPropagation();
-        renameProject(getProject(state.projects, ren.dataset.rename));
+        projectForm(getProject(state.projects, ren.dataset.rename));
         return;
       }
       const del = e.target.closest("[data-del]");
@@ -380,21 +356,10 @@
         }
         return;
       }
-      const nameEl = e.target.closest("[data-rename-name]");
-      if (nameEl && e.detail >= 2) {
-        renameProject(getProject(state.projects, nameEl.dataset.renameName));
-        return;
-      }
       const item = e.target.closest(".project-item");
       if (item) selectProject(item.dataset.id);
     });
     $("#projectList").addEventListener("dblclick", (e) => {
-      const nameEl = e.target.closest("[data-rename-name]");
-      if (nameEl) {
-        e.stopPropagation();
-        renameProject(getProject(state.projects, nameEl.dataset.renameName));
-        return;
-      }
       const item = e.target.closest(".project-item");
       if (item) projectForm(getProject(state.projects, item.dataset.id));
     });
