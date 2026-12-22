@@ -7,8 +7,12 @@
 import importlib.util
 import io
 import os
+import re
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 # 优先测试本地源码(而非可能过期的 egg)
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -198,6 +202,117 @@ class TestDuckCatMaxLines(unittest.TestCase):
     def test_max_lines_zero_means_unlimited(self):
         out = cat_lines_capture(self.m, ["a\n", "b\n"], max_lines=0)
         self.assertEqual(out, "a\nb\n")
+
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def run_cat_cli(args, env_extra=None, input_text=None):
+    """以子进程方式运行 duck-cat CLI，隔离颜色相关环境变量。"""
+    env = os.environ.copy()
+    env["PYTHONPATH"] = PROJECT_ROOT + os.pathsep + env.get("PYTHONPATH", "")
+    for key in ("NO_COLOR", "ANSI_COLORS_DISABLED", "FORCE_COLOR"):
+        env.pop(key, None)
+    if env_extra:
+        env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, DUCK_CAT] + list(args),
+        input=input_text if input_text is not None else "",
+        capture_output=True, text=True, env=env,
+    )
+
+
+class TestDuckCatHighlight(unittest.TestCase):
+
+    def setUp(self):
+        self.m = load_duck_cat()
+
+    def test_bright_palette(self):
+        for kind, (color, _attrs) in self.m.TOKEN_COLORS.items():
+            self.assertTrue(color.startswith("light_"), kind)
+        self.assertTrue(self.m._LINE_NUMBER_COLOR.startswith("light_"))
+
+    def test_default_highlight_with_force_color(self):
+        with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}):
+            out = cat_lines_capture(self.m, ["def f():\n", "    return 1  # c\n"],
+                                    highlight=True, lang="python")
+        self.assertIn("\x1b[", out)
+        self.assertEqual(ANSI_RE.sub("", out), "def f():\n    return 1  # c\n")
+        self.assertIn("\x1b[95m", out)  # light_magenta 关键字
+
+    def test_no_highlight_disables_color(self):
+        with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}):
+            out = cat_lines_capture(self.m, ["def f():\n"], highlight=False,
+                                    lang="python")
+        self.assertEqual(out, "def f():\n")
+
+    def test_no_color_env_disables_color(self):
+        with mock.patch.dict(os.environ, {"FORCE_COLOR": "1", "NO_COLOR": "1"}):
+            out = cat_lines_capture(self.m, ["def f():\n"], highlight=True,
+                                    lang="python")
+        self.assertEqual(out, "def f():\n")
+
+    def test_pipe_output_stays_plain(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for key in ("FORCE_COLOR", "NO_COLOR", "ANSI_COLORS_DISABLED"):
+                os.environ.pop(key, None)
+            out = cat_lines_capture(self.m, ["x = 1\n"], highlight=True,
+                                    lang="python")
+        self.assertEqual(out, "x = 1\n")
+
+    def test_cli_default_highlight_on_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "demo.py")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write("def f():\n    return 1\n")
+            res = run_cat_cli([path], {"FORCE_COLOR": "1"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("\x1b[", res.stdout)
+            self.assertEqual(ANSI_RE.sub("", res.stdout),
+                             "def f():\n    return 1\n")
+            res_plain = run_cat_cli([path, "--no-highlight"], {"FORCE_COLOR": "1"})
+            self.assertEqual(res_plain.returncode, 0, res_plain.stderr)
+            self.assertEqual(res_plain.stdout, "def f():\n    return 1\n")
+            res_legacy = run_cat_cli([path, "-H"], {"FORCE_COLOR": "1"})
+            self.assertEqual(res_legacy.returncode, 0, res_legacy.stderr)
+            self.assertEqual(res_legacy.stdout, res.stdout)
+
+    def test_cli_default_highlight_on_stdin(self):
+        res = run_cat_cli(["--lang", "python"], {"FORCE_COLOR": "1"},
+                          input_text="x = 1\n")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("\x1b[", res.stdout)
+        self.assertEqual(ANSI_RE.sub("", res.stdout), "x = 1\n")
+        res_no = run_cat_cli(["--no-highlight"], {"FORCE_COLOR": "1"},
+                             input_text="x = 1\n")
+        self.assertEqual(res_no.stdout, "x = 1\n")
+
+    def test_cli_number_and_max_lines_with_color(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "demo.py")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write("a = 1\nb = 2\nc = 3\n")
+            res = run_cat_cli(["-n", "-L", "2", path], {"FORCE_COLOR": "1"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("\x1b[", res.stdout)
+            self.assertEqual(ANSI_RE.sub("", res.stdout),
+                             "     1\ta = 1\n     2\tb = 2\n")
+
+    def test_cli_pipe_without_force_color_plain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "demo.py")
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write("def f():\n    return 1\n")
+            res = run_cat_cli([path])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout, "def f():\n    return 1\n")
+
+    def test_cli_help_no_side_effects(self):
+        res = run_cat_cli(["-h"])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("--no-highlight", res.stdout)
+        self.assertIn("默认", res.stdout)
+        self.assertEqual(run_cat_cli(["--help"]).returncode, 0)
 
 
 if __name__ == "__main__":
