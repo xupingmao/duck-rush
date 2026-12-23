@@ -88,7 +88,10 @@ test('commitFileBadge maps diff-tree status letters', () => {
 test('tab-driven three-column layout markup is present', () => {
     const html = fs.readFileSync(path.resolve(PROJECT_ROOT, 'duck_rush/web-tools/pages/git.html'), 'utf8');
     const css = fs.readFileSync(path.resolve(PROJECT_ROOT, 'duck_rush/web-tools/css/git.css'), 'utf8');
-    assert(html.includes('id="statusStrip"'));
+    const topRow = html.slice(html.indexOf('class="git-card git-top-row"'), html.indexOf('<!-- select: 分支切换 -->'));
+    const extrasPane = html.slice(html.indexOf('data-pane="extras"'), html.indexOf('id="resultOverlay"'));
+    assert(!topRow.includes('id="statusStrip"'));
+    assert(extrasPane.includes('id="statusStrip"'));
     assert(html.includes('id="selBranch"'));
     assert(html.includes('data-tab="workspace"'));
     assert(html.includes('data-tab="history"'));

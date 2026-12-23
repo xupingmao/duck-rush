@@ -30,20 +30,14 @@
         </div>
     </header>
 
-    <!-- row: 仓库路径和状态信息 -->
-    <section class="git-card git-top-row" aria-label="仓库路径和状态信息">
+    <!-- row: 仓库路径 -->
+    <section class="git-card git-top-row" aria-label="仓库路径">
         <form class="git-repo-line" id="repoForm" autocomplete="off">
             <label class="git-repo-label" for="inputRepo">仓库路径</label>
             <input class="git-input" id="inputRepo" type="text" placeholder="输入 git 仓库路径，如 C:/workspace/00-myprojects/duck-rush">
             <button class="git-btn primary" id="btnSwitchRepo" type="submit">切换仓库</button>
         </form>
         <div class="git-recent" id="recentRepos"></div>
-        <div class="git-status-line" id="statusStrip">
-            <div class="git-status-item"><span class="git-stat-label">当前分支</span><strong class="git-stat-value" id="statBranch">-</strong><span class="git-stat-sub" id="statHead">-</span></div>
-            <div class="git-status-item"><span class="git-stat-label">工作区改动</span><strong class="git-stat-value" id="statDirty">-</strong><span class="git-stat-sub" id="statBreakdown">-</span></div>
-            <div class="git-status-item"><span class="git-stat-label">与上游同步</span><strong class="git-stat-value" id="statSync">-</strong><span class="git-stat-sub" id="statSyncSub">-</span></div>
-            <div class="git-status-item"><span class="git-stat-label">远端 / 标签 / 暂存</span><strong class="git-stat-value" id="statRepoInfo">-</strong><span class="git-stat-sub" id="statLastCommit">-</span></div>
-        </div>
     </section>
 
     <!-- select: 分支切换 -->
@@ -175,8 +169,17 @@
         </div>
     </div>
 
-    <!-- tab = 仓库信息：远端 / 标签 / stash / 工具箱 / 作者统计 -->
+    <!-- tab = 仓库信息：仓库状态 / 远端 / 标签 / stash / 工具箱 / 作者统计 -->
     <div class="git-pane" data-pane="extras">
+        <section class="git-card git-status-card" aria-label="仓库状态">
+            <h2>📊 仓库状态</h2>
+            <div class="git-status-line" id="statusStrip">
+                <div class="git-status-item"><span class="git-stat-label">当前分支</span><strong class="git-stat-value" id="statBranch">-</strong><span class="git-stat-sub" id="statHead">-</span></div>
+                <div class="git-status-item"><span class="git-stat-label">工作区改动</span><strong class="git-stat-value" id="statDirty">-</strong><span class="git-stat-sub" id="statBreakdown">-</span></div>
+                <div class="git-status-item"><span class="git-stat-label">与上游同步</span><strong class="git-stat-value" id="statSync">-</strong><span class="git-stat-sub" id="statSyncSub">-</span></div>
+                <div class="git-status-item"><span class="git-stat-label">远端 / 标签 / 暂存</span><strong class="git-stat-value" id="statRepoInfo">-</strong><span class="git-stat-sub" id="statLastCommit">-</span></div>
+            </div>
+        </section>
         <div class="git-cols git-cols-extras">
             <section class="git-card git-col">
                 <h2>🌐 远端仓库</h2>

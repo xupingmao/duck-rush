@@ -415,3 +415,151 @@ git fetch https://github/example/example.git
 # 必须checkout HEAD
 git checkout FETCH_HEAD
 ```
+
+# 第三方 Git 命令行工具
+
+原生 `git` 之外的三个跨平台（Windows / macOS / Linux）第三方工具，分别覆盖 **GitHub 平台操作**、**终端 Git 面板**、**diff 阅读体验**。三者互不冲突，可以一起装；也不用替代 `git`，都是调用或配合系统里已有的 `git` 工作。
+
+| 工具 | 一句话定位 | 典型场景 |
+|------|-----------|---------|
+| [gh](#gh--github-官方-cli) | GitHub 官方 CLI | 建 PR、看 Issue、盯 CI、调 API |
+| [lazygit](#lazygit--git-的终端面板) | 终端里的 Git TUI | 分块暂存、交互式 rebase、切分支 |
+| [delta](#delta--让-git-diff-可读) | 语法高亮的 diff 分页器 | 让 `git diff` 并排显示、行内高亮 |
+
+> 更多通用第三方命令行工具见 [programmer-cli-top10.md](./programmer-cli-top10.md)。
+
+## gh — GitHub 官方 CLI
+
+**定位**：GitHub 官方命令行，覆盖仓库、Issue、PR、Actions、Release、Gist、API 直调、认证等全流程。
+
+**为什么值得装**：`git clone` 不用再拼 URL（`gh repo clone owner/repo`）、`gh pr create` 交互式填标题正文、`gh pr checkout 123` 直接切到别人 PR、`gh run watch` 看 CI 进度、`gh api` 省去手写 curl + token。
+
+**安装**
+
+```bash
+# Windows
+winget install GitHub.cli
+# 或 scoop install gh
+
+# macOS
+brew install gh
+
+# Linux
+sudo apt install gh   # 或按官方文档加 apt repo 获取新版
+```
+
+**常用示例**
+
+```bash
+gh auth login                        # 浏览器/设备码认证一次
+gh repo clone owner/repo
+gh pr create --fill                  # 用 commit 信息自动填标题正文
+gh pr checks --watch                 # 盯住 CI 状态
+gh pr diff 123
+gh pr checkout 123                   # 把 PR 拉到本地并切分支
+gh issue list --label bug --assignee @me
+gh run list --limit 10
+gh api repos/{owner}/{repo}/issues --paginate | jq '.[].title'
+gh release create v1.2.0 --generate-notes
+```
+
+**跨平台注意点**：认证信息存在系统钥匙串（Windows Credential Manager / macOS Keychain / Linux 的 libsecret 或明文提示），跨平台行为一致；企业环境走代理时设 `HTTPS_PROXY` 即可。`gh` 面向 GitHub，自建 GitLab/Gitea 不适用。
+
+## lazygit — Git 的终端面板
+
+**定位**：基于终端的 Git TUI：文件暂存、提交、分支、rebase、cherry-pick、stash、submodule、解决冲突都在一个界面里用快捷键完成。
+
+**为什么值得装**：多文件分块暂存（hunk staging）、交互式 rebase、看每个分支的提交图，在纯命令行里要么难记要么要敲很长；lazygit 把高频操作收进键盘。它调用的是系统里的 `git`，不会改坏仓库。
+
+**安装**
+
+```bash
+# Windows
+winget install JesseDuffield.lazygit
+# 或 scoop install lazygit
+
+# macOS
+brew install lazygit
+
+# Linux
+sudo add-apt-repository ppa:stefanprodan/lazygit && sudo apt update && sudo apt install lazygit
+# 或 go install github.com/jesseduffield/lazygit@latest
+```
+
+**常用示例**
+
+```bash
+lazygit           # 在任意 git 仓库内直接启动
+lazygit -p .      # 指定仓库路径
+```
+
+界面内要点：`1`~`5` 切换文件/分支/提交/暂存区/标签面板；`space` 暂存整文件或 hunk；`c` 提交；`P` push、`p` pull；`d` 丢弃改动（会二次确认）；`x` 打开菜单查看更多操作；`?` 查看全部快捷键。
+
+**跨平台注意点**：Windows 需先有 Git for Windows（`git` 在 PATH 中），lazygit 会用 `sh` 执行自定义命令，Git 自带的 `usr/bin/sh` 能满足；配置在 `~/.config/lazygit/config.yml`（Windows 为 `%APPDATA%\lazygit\config.yml`）。想联动 delta 时在配置里加：
+
+```yaml
+git:
+  paging:
+    pager: delta --dark --paging=never
+```
+
+## delta — 让 git diff 可读
+
+**定位**：语法感知的 diff 高亮分页器，支持并排（side-by-side）视图、行内变更高亮、行号、文件头区块标记，可直接替换 `git diff` / `git show` / `git log -p` 的 pager。
+
+**为什么值得装**：默认 diff 只标红绿，重构/移动代码时几乎没法看；delta 能识别行内具体改了哪几个字符，并排模式审代码效率翻倍。属于"配上就回不去"的那类。
+
+**安装**
+
+```bash
+# Windows
+winget install dandavison.delta
+# 或 scoop install delta
+
+# macOS
+brew install git-delta
+
+# Linux
+sudo apt install git-delta   # 或 cargo install git-delta
+```
+
+**配置（写进 `~/.gitconfig`）**
+
+```ini
+[core]
+    pager = delta
+[interactive]
+    diffFilter = delta --color-only
+[delta]
+    navigate = true
+    side-by-side = true
+    line-numbers = true
+    syntax-theme = Monokai Extended
+[merge]
+    conflictStyle = zdiff3
+[diff]
+    colorMoved = default
+```
+
+**常用示例**
+
+```bash
+git diff                                 # 直接生效
+git -c delta.side-by-side=false diff     # 临时关掉并排视图
+git blame --color-lines src/main.py | delta
+delta a.json b.json         # 独立比较两个文件
+grep -r foo . | delta       # 给任意输出上色（配合 --color-only）
+```
+
+**跨平台注意点**：Git for Windows 自带 `less` 和完整 `git config` 环境，配置可原样复用；但 `delta` 需确保在 PATH 里（装完重开终端）。若终端不支持真彩色，去掉或调低 `syntax-theme` 即可。
+
+**一次装完**
+
+```bash
+# Windows（winget）
+winget install GitHub.cli JesseDuffield.lazygit dandavison.delta
+# macOS（Homebrew）
+brew install gh lazygit git-delta
+# Windows（Scoop）
+scoop install gh lazygit delta
+```

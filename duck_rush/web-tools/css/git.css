@@ -135,7 +135,7 @@ body.standalone .standalone-only { display: inline-flex; }
 .git-input::placeholder { color: var(--git-dim); }
 .git-select.small { padding: 5px 8px; font-size: 12px; }
 
-/* row: 仓库路径和状态信息 */
+/* row: 仓库路径 */
 .git-top-row { padding: 12px 16px; display: flex; flex-direction: column; gap: 9px; }
 .git-repo-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .git-repo-label { font-size: 13px; font-weight: 600; color: var(--git-dim); white-space: nowrap; }
@@ -158,6 +158,9 @@ body.standalone .standalone-only { display: inline-flex; }
 .git-recent-chip:hover { border-color: var(--git-accent); }
 .git-recent-chip.active { border-color: var(--git-accent); color: var(--git-accent); }
 
+/* 仓库信息页：仓库状态概览 */
+.git-status-card { margin-bottom: 14px; }
+.git-status-card h2 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
 .git-status-line {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

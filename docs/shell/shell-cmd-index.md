@@ -101,7 +101,7 @@ cmd1 || cmd2         # 前一个失败才执行后一个
 
 ## Git 相关
 
-Git 的常用命令与示例见 [git-examples.md](../git-examples.md)，这里只列最高频的几条：
+Git 的常用命令与示例见 [git.md](../git.md)，这里只列最高频的几条：
 
 ```sh
 git status                      # 查看工作区状态
