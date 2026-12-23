@@ -157,6 +157,7 @@ const menuConfig = [
         id: "img-tools",
         icon: "🖼️",
         name: "图片工具",
+        description: "图片处理与设计辅助工具，包括对比、像素绘制、拼接与 Emoji 选择。",
         tabs: [
             {
                 id: "img-diff",
@@ -175,15 +176,14 @@ const menuConfig = [
                 name: "图片拼接",
                 description: "将多张图片横向/纵向/网格拼接成一张大图，支持间距、对齐、统一尺寸、背景色与 PNG/JPEG 导出",
                 url: "pages/image-stitch.html"
+            },
+            {
+                id: "emoji",
+                name: "Emoji 选择器",
+                description: "用于选择和复制 Emoji 字符的工具，方便在设计中使用。",
+                url: "pages/emoji.html"
             }
         ]
-    },
-    {
-        id: "emoji",
-        icon: "🎨",
-        name: "Emoji 选择器",
-        url: "pages/emoji.html",
-        description: "用于选择和复制 Emoji 字符的工具，方便在设计中使用。"
     },
     {
         id: 'examples',
