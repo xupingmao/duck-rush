@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>剪贴板历史 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/clip.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="clip-app">
+    <header class="clip-header">
+        <div class="clip-title">
+            <span class="clip-logo">📋</span>
+            <div>
+                <h1>剪贴板历史</h1>
+                <p class="clip-subtitle" id="clipStats">加载中…</p>
+            </div>
+        </div>
+        <div class="clip-header-actions">
+            <button class="clip-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+            <button class="clip-btn ghost" id="btnRefresh" type="button" title="刷新">↻ 刷新</button>
+        </div>
+    </header>
+
+    <div class="clip-banner" id="daemonBanner" hidden>
+        <span id="daemonBannerText">采集守护进程未运行，剪贴板变化不会被自动记录。</span>
+        <button class="clip-btn small primary" id="btnBannerStart" type="button">▶ 启动采集</button>
+    </div>
+
+    <section class="clip-card clip-toolbar" aria-label="工具栏">
+        <div class="clip-search">
+            <span class="clip-search-icon">🔍</span>
+            <input class="clip-input" id="inputSearch" type="text" placeholder="搜索剪贴板历史内容…" autocomplete="off">
+            <button class="clip-search-clear" id="btnClearSearch" type="button" title="清空搜索" hidden>✕</button>
+        </div>
+        <div class="clip-filters">
+            <button class="clip-chip active" data-filter="all" type="button">全部</button>
+            <button class="clip-chip" data-filter="pinned" type="button">★ 已固定</button>
+        </div>
+        <div class="clip-toolbar-right">
+            <label class="clip-switch" title="开启后每 2 秒自动刷新列表">
+                <input type="checkbox" id="chkAuto" checked> 自动刷新
+            </label>
+            <button class="clip-btn small" id="btnScan" type="button" title="立即读取一次剪贴板">📡 立即扫描</button>
+            <button class="clip-btn small" id="btnDaemon" type="button">▶ 启动采集</button>
+            <button class="clip-btn small danger" id="btnClear" type="button" title="清空未固定的历史记录">清空未固定</button>
+        </div>
+    </section>
+
+    <main class="clip-main">
+        <section class="clip-card clip-list-pane" aria-label="历史记录列表">
+            <div class="clip-pane-head">
+                <h2>历史记录</h2>
+                <span class="clip-meta" id="listMeta">-</span>
+            </div>
+            <div class="clip-list" id="clipList">
+                <div class="clip-empty">加载中…</div>
+            </div>
+            <div class="clip-pager" id="pager" hidden>
+                <button class="clip-btn small" id="btnPrev" type="button">← 上一页</button>
+                <span class="clip-meta" id="pageInfo"></span>
+                <button class="clip-btn small" id="btnNext" type="button">下一页 →</button>
+            </div>
+        </section>
+
+        <section class="clip-card clip-detail-pane" aria-label="记录详情">
+            <div class="clip-detail-head">
+                <div>
+                    <h2 id="detailTitle">详情</h2>
+                    <span class="clip-meta" id="detailMeta">点击左侧记录查看完整内容</span>
+                </div>
+                <div class="clip-detail-actions">
+                    <button class="clip-btn small primary" id="btnCopy" type="button" disabled>📋 复制</button>
+                    <button class="clip-btn small" id="btnPin" type="button" disabled>☆ 固定</button>
+                    <button class="clip-btn small danger" id="btnDelete" type="button" disabled>删除</button>
+                </div>
+            </div>
+            <pre class="clip-content" id="detailContent">点击左侧「历史记录」查看完整内容。</pre>
+        </section>
+    </main>
+
+    <div class="clip-toast" id="toast" hidden role="status"></div>
+</div>
+<script src="../js/cgi-api.js"></script>
+<script src="../js/clip.js"></script>
+</body>
+</html>

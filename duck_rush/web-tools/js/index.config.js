@@ -241,6 +241,13 @@ const menuConfig = [
         description: "curl 请求调试器：支持方法、请求头、查询参数、JSON/表单请求体、Basic Auth、重定向跟随与响应查看，与 duck-curl CLI 共享核心。需要以 HTTP 模式启动。"
     },
     {
+        id: "clip-history",
+        name: "剪贴板历史",
+        icon: "📋",
+        url: "pages/clip.html",
+        description: "查看、搜索、固定与回写剪贴板历史：由 duck-clip 守护进程定时采集系统剪贴板文本，与 CLI 共用 SQLite 历史库。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [

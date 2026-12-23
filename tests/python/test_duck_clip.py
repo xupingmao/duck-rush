@@ -1,0 +1,429 @@
+# -*- coding: utf-8 -*-
+"""duck-clip 测试：剪贴板历史存储、扫描逻辑、CLI 与 WSGI 接口（仅标准库 + unittest）。
+
+直接运行: python tests/python/test_duck_clip.py
+"""
+
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from typing import Any, Dict, List, Optional
+
+PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from duck_utils.server import clip_util  # noqa: E402
+from duck_utils.server.clip_util import (  # noqa: E402
+    ClipError,
+    ClipStore,
+    ClipboardBackend,
+    count_lines,
+    hash_text,
+    normalize_config,
+    preview_text,
+    run_scan_once,
+)
+from duck_utils.server.wsgi_util import run_wsgi  # noqa: E402
+
+CLI_SCRIPT = os.path.join(PROJECT_ROOT, "duck_rush", "os", "duck-clip.py")
+WSGI_SCRIPT = os.path.join(PROJECT_ROOT, "duck_rush", "web-tools", "wsgi", "clip.py")
+
+
+class FakeBackend(ClipboardBackend):
+    """内存剪贴板，避免测试读写真实系统剪贴板。"""
+
+    name = "fake"
+
+    def __init__(self, text: Optional[str] = None) -> None:
+        self.text: Optional[str] = text
+        self.written: List[str] = []
+        self.seq = 0
+
+    def read_text(self) -> Optional[str]:
+        return self.text
+
+    def write_text(self, text: str) -> None:
+        self.text = text
+        self.written.append(text)
+        self.seq += 1
+
+    def sequence(self) -> Optional[int]:
+        return self.seq
+
+
+def load_wsgi_app() -> Any:
+    spec = importlib.util.spec_from_file_location("clip_wsgi_under_test", WSGI_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def wsgi_call(
+    app: Any,
+    method: str,
+    query: str = "",
+    body: Optional[Dict[str, Any]] = None,
+    remote: str = "127.0.0.1",
+) -> Dict[str, Any]:
+    raw = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else b""
+    environ: Dict[str, Any] = {
+        "REQUEST_METHOD": method,
+        "PATH_INFO": "/api/clip",
+        "QUERY_STRING": query,
+        "CONTENT_LENGTH": str(len(raw)),
+        "CONTENT_TYPE": "application/json",
+        "wsgi.input": io.BytesIO(raw),
+        "REMOTE_ADDR": remote,
+        "REMOTE_PORT": 12345,
+    }
+    status, _, payload = run_wsgi(app, environ)
+    assert status == 200, payload
+    return json.loads(payload.decode("utf-8"))
+
+
+class ClipTestBase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp(prefix="duck-clip-test-")
+        self.db_path = os.path.join(self.tmp, "history.db")
+        self.old_env = os.environ.get("DUCK_CLIP_DB")
+        os.environ["DUCK_CLIP_DB"] = self.db_path
+        self.store = ClipStore(self.db_path)
+
+    def tearDown(self) -> None:
+        if self.old_env is None:
+            os.environ.pop("DUCK_CLIP_DB", None)
+        else:
+            os.environ["DUCK_CLIP_DB"] = self.old_env
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class TestClipHelpers(unittest.TestCase):
+    def test_preview_and_count_lines(self) -> None:
+        self.assertEqual(preview_text("  \n\n  hello world  \nsecond"), "hello world")
+        self.assertEqual(count_lines("a\nb\nc"), 3)
+        self.assertEqual(count_lines(""), 0)
+        self.assertEqual(count_lines("a\r\nb"), 2)
+        long_text = "x" * 300
+        preview = preview_text(long_text)
+        self.assertEqual(len(preview), 160)
+        self.assertTrue(preview.endswith("…"))
+
+    def test_normalize_config_clamps(self) -> None:
+        cfg = normalize_config({"interval": 0.01, "max_entries": 999999, "max_text_chars": 5})
+        self.assertEqual(cfg["interval"], 0.2)
+        self.assertEqual(cfg["max_entries"], 100000)
+        self.assertEqual(cfg["max_text_chars"], 1000)
+        bad = normalize_config({"interval": "abc", "max_entries": None, "max_text_chars": -1})
+        self.assertEqual(bad["interval"], 1.0)
+        self.assertEqual(bad["max_entries"], 500)
+        self.assertEqual(bad["max_text_chars"], 1000)
+        self.assertEqual(normalize_config("not-a-dict")["interval"], 1.0)
+
+    def test_hash_text_stable(self) -> None:
+        self.assertEqual(hash_text("abc"), hash_text("abc"))
+        self.assertNotEqual(hash_text("abc"), hash_text("abd"))
+
+
+class TestClipStore(ClipTestBase):
+    def test_capture_dedupe_and_bump(self) -> None:
+        first = self.store.capture_text("hello", now=100.0)
+        self.assertEqual(first["status"], "added")
+        item = first["item"]
+        assert item is not None
+        self.assertEqual(item["id"], 1)
+        self.assertEqual(item["text"], "hello")
+        self.assertEqual(item["preview"], "hello")
+        self.assertEqual(item["size"], 5)
+
+        again = self.store.capture_text("hello", now=101.0)
+        self.assertEqual(again["status"], "duplicate")
+        self.assertIsNone(again["item"])
+
+        second = self.store.capture_text("world", now=102.0)
+        self.assertEqual(second["status"], "added")
+        # 同一内容再次复制：不重复入库，而是置顶
+        bumped = self.store.capture_text("hello", now=200.0)
+        self.assertEqual(bumped["status"], "bumped")
+        assert bumped["item"] is not None
+        self.assertEqual(bumped["item"]["id"], 1)
+        self.assertEqual(bumped["item"]["created_at"], 200.0)
+        items, total = self.store.list_items()
+        self.assertEqual(total, 2)
+        self.assertEqual([it["id"] for it in items], [1, 2])
+        self.assertNotIn("text", items[0])
+
+        skipped = self.store.capture_text("   \n\t ")
+        self.assertEqual(skipped["status"], "skipped")
+
+    def test_too_long_text_is_skipped(self) -> None:
+        self.store.update_config(max_text_chars=1000)
+        result = self.store.capture_text("a" * 1001, now=10.0)
+        self.assertEqual(result["status"], "skipped")
+        self.assertIn("超过最大长度", result["reason"])
+        # 再次出现同一超长内容时应因 last_hash 相同而跳过（不重复尝试入库）
+        items, total = self.store.list_items()
+        self.assertEqual(total, 0)
+        self.assertEqual(items, [])
+
+    def test_pin_clear_and_trim(self) -> None:
+        self.store.update_config(max_entries=10)
+        for i in range(12):
+            self.store.capture_text("item-%02d" % i, now=float(i))
+        items, total = self.store.list_items(limit=100)
+        self.assertEqual(total, 10)
+        self.assertEqual(items[0]["preview"], "item-11")
+        # 固定最老的一条后清空：固定项保留
+        pinned_id = self.store.capture_text("pinned-one", now=30.0)["item"]["id"]
+        self.store.set_pin(pinned_id, True)
+        pinned = self.store.list_items(pinned=True)
+        self.assertEqual(pinned[1], 1)
+        pinned_first, _ = self.store.list_items(limit=100)
+        self.assertEqual(pinned_first[0]["id"], pinned_id)
+        deleted = self.store.clear(keep_pinned=True)
+        self.assertGreater(deleted, 0)
+        remain, total = self.store.list_items()
+        self.assertEqual(total, 1)
+        self.assertEqual(remain[0]["id"], pinned_id)
+        self.assertTrue(remain[0]["pin"])
+        self.assertEqual(self.store.clear(), 1)
+        self.assertEqual(self.store.list_items()[1], 0)
+
+    def test_search_and_pagination(self) -> None:
+        for text in ["def foo():\n    pass", "SELECT * FROM t WHERE a = '100%'", "plain text"]:
+            self.store.capture_text(text, now=float(len(text)))
+        items, total = self.store.list_items(query="foo")
+        self.assertEqual(total, 1)
+        self.assertIn("def foo", items[0]["preview"])
+        # % 和 _ 按字面量搜索，不当通配符
+        items, total = self.store.list_items(query="100%")
+        self.assertEqual(total, 1)
+        items, total = self.store.list_items(query="%")
+        self.assertEqual(total, 1)
+        items, total = self.store.list_items(query="_")
+        self.assertEqual(total, 0)
+        page1, total = self.store.list_items(limit=2, offset=0)
+        page2, _ = self.store.list_items(limit=2, offset=2)
+        self.assertEqual(total, 3)
+        self.assertEqual(len(page1), 2)
+        self.assertEqual(len(page2), 1)
+        self.assertFalse({it["id"] for it in page1} & {it["id"] for it in page2})
+
+    def test_copy_item_writes_backend_and_prevents_recapture(self) -> None:
+        added = self.store.capture_text("copy me", now=50.0)
+        assert added["item"] is not None
+        item_id = added["item"]["id"]
+        self.store.capture_text("other", now=60.0)
+        backend = FakeBackend("other")
+        copied = self.store.copy_item(item_id, backend)
+        self.assertEqual(copied["text"], "copy me")
+        self.assertEqual(backend.written, ["copy me"])
+        # 写回后 daemon 再次读到同一内容应判为 duplicate
+        scanned = run_scan_once(store=self.store, backend=backend)
+        self.assertEqual(scanned["status"], "duplicate")
+        with self.assertRaises(ClipError):
+            self.store.copy_item(9999, backend)
+        with self.assertRaises(ClipError):
+            self.store.set_pin(9999, True)
+        self.assertFalse(self.store.delete(9999))
+
+    def test_config_roundtrip(self) -> None:
+        cfg = self.store.get_config()
+        self.assertEqual(cfg["interval"], 1.0)
+        updated = self.store.update_config(interval=2.5, max_entries=20)
+        self.assertEqual(updated["interval"], 2.5)
+        self.assertEqual(updated["max_entries"], 20)
+        self.assertEqual(self.store.get_config()["interval"], 2.5)
+        with self.assertRaises(ClipError):
+            self.store.update_config(unknown=1)
+
+    def test_scan_once_with_fake_backend(self) -> None:
+        backend = FakeBackend(None)
+        result = run_scan_once(store=self.store, backend=backend)
+        self.assertEqual(result["status"], "skipped")
+        backend.text = "from clipboard"
+        result = run_scan_once(store=self.store, backend=backend)
+        self.assertEqual(result["status"], "added")
+        result = run_scan_once(store=self.store, backend=FakeBackend("from clipboard"))
+        self.assertEqual(result["status"], "duplicate")
+
+    def test_stats(self) -> None:
+        self.store.capture_text("abc", now=1.0)
+        self.store.capture_text("defg", now=2.0)
+        stats = self.store.stats()
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["pinned"], 0)
+        self.assertEqual(stats["chars"], 7)
+
+
+class TestClipCli(ClipTestBase):
+    def cli(self, *args: str) -> subprocess.CompletedProcess[bytes]:
+        env = dict(os.environ)
+        env["PYTHONPATH"] = PROJECT_ROOT + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["DUCK_CLIP_DB"] = self.db_path
+        return subprocess.run(
+            [sys.executable, CLI_SCRIPT] + list(args),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, cwd=PROJECT_ROOT, timeout=25,
+        )
+
+    def test_help_no_side_effect(self) -> None:
+        fresh_db = os.path.join(self.tmp, "fresh", "history.db")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = PROJECT_ROOT + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["DUCK_CLIP_DB"] = fresh_db
+        proc = subprocess.run(
+            [sys.executable, CLI_SCRIPT, "-h"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, cwd=PROJECT_ROOT, timeout=25,
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("duck-clip", proc.stdout.decode("utf-8"))
+        self.assertEqual(proc.stderr, b"")
+        self.assertFalse(os.path.exists(fresh_db))
+        proc = subprocess.run(
+            [sys.executable, CLI_SCRIPT, "list", "-h"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, cwd=PROJECT_ROOT, timeout=25,
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertFalse(os.path.exists(fresh_db))
+
+    def test_cli_crud_json(self) -> None:
+        store = ClipStore(self.db_path)
+        store.capture_text("alpha line\nsecond", now=100.0)
+        store.capture_text("beta line", now=200.0)
+
+        listed = self.cli("list", "--json")
+        self.assertEqual(listed.returncode, 0, listed.stderr.decode("utf-8", "replace"))
+        payload = json.loads(listed.stdout.decode("utf-8"))
+        self.assertEqual(payload["total"], 2)
+        self.assertEqual(payload["items"][0]["preview"], "beta line")
+
+        shown = self.cli("show", "1")
+        self.assertEqual(shown.returncode, 0)
+        self.assertEqual(shown.stdout.decode("utf-8").replace("\r\n", "\n"), "alpha line\nsecond\n")
+
+        pinned = self.cli("pin", "1", "--json")
+        self.assertEqual(pinned.returncode, 0)
+        self.assertTrue(json.loads(pinned.stdout.decode("utf-8"))["pin"])
+        pinned_list = json.loads(self.cli("list", "--pinned", "--json").stdout.decode("utf-8"))
+        self.assertEqual([it["id"] for it in pinned_list["items"]], [1])
+
+        text_list = self.cli("list", "-q", "beta")
+        self.assertEqual(text_list.returncode, 0)
+        self.assertIn("beta line", text_list.stdout.decode("utf-8"))
+
+        cfg = self.cli("config", "--interval", "2.5", "--max-entries", "50", "--json")
+        self.assertEqual(cfg.returncode, 0)
+        cfg_data = json.loads(cfg.stdout.decode("utf-8"))
+        self.assertEqual(cfg_data["interval"], 2.5)
+        self.assertEqual(cfg_data["max_entries"], 50)
+
+        status = self.cli("status", "--json")
+        self.assertEqual(status.returncode, 0, status.stderr.decode("utf-8", "replace"))
+        status_data = json.loads(status.stdout.decode("utf-8"))
+        self.assertEqual(status_data["stats"]["total"], 2)
+        self.assertFalse(status_data["daemon_running"])
+
+        removed = self.cli("remove", "2", "--json")
+        self.assertEqual(removed.returncode, 0)
+        self.assertEqual(json.loads(removed.stdout.decode("utf-8"))["deleted"], 1)
+        # 此时只剩固定的 #1；再写入一条未固定记录，验证 --keep-pinned 只删未固定项
+        store.capture_text("gamma line", now=300.0)
+        cleared = self.cli("clear", "--keep-pinned", "--json")
+        self.assertEqual(cleared.returncode, 0)
+        self.assertEqual(json.loads(cleared.stdout.decode("utf-8"))["deleted"], 1)
+        self.assertEqual(ClipStore(self.db_path).stats()["total"], 1)
+
+        missing = self.cli("show", "999")
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("记录不存在", missing.stderr.decode("utf-8", "replace"))
+
+    def test_cli_text_output(self) -> None:
+        ClipStore(self.db_path).capture_text("hello world", now=1700000000.0)
+        listed = self.cli("list")
+        self.assertEqual(listed.returncode, 0)
+        out = listed.stdout.decode("utf-8")
+        self.assertIn("#1", out)
+        self.assertIn("hello world", out)
+        status = self.cli("status")
+        self.assertEqual(status.returncode, 0)
+        self.assertIn("剪贴板后端", status.stdout.decode("utf-8"))
+
+
+class TestClipWsgi(ClipTestBase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.module = load_wsgi_app()
+        self.app = self.module.app
+        self.backend = FakeBackend("clip wsgi")
+        original = clip_util.create_backend
+        self.addCleanup(setattr, clip_util, "create_backend", original)
+        clip_util.create_backend = lambda: self.backend
+        self.module.create_backend = lambda: self.backend  # type: ignore[assignment]
+
+    def test_list_scan_pin_copy_delete(self) -> None:
+        res = wsgi_call(self.app, "GET")
+        self.assertTrue(res["success"])
+        self.assertEqual(res["data"]["total"], 0)
+        self.assertIn("stats", res["data"])
+        self.assertIn("daemon_running", res["data"])
+
+        res = wsgi_call(self.app, "POST", body={"action": "scan"})
+        self.assertTrue(res["success"], res)
+        self.assertEqual(res["data"]["result"]["status"], "added")
+        item_id = res["data"]["result"]["item"]["id"]
+
+        res = wsgi_call(self.app, "GET", query="q=wsgi")
+        self.assertEqual(res["data"]["total"], 1)
+
+        res = wsgi_call(self.app, "POST", body={"action": "pin", "id": item_id, "pinned": True})
+        self.assertTrue(res["success"])
+        self.assertTrue(res["data"]["item"]["pin"])
+
+        self.backend.text = "second"
+        wsgi_call(self.app, "POST", body={"action": "scan"})
+        res = wsgi_call(self.app, "POST", body={"action": "copy", "id": item_id})
+        self.assertTrue(res["success"], res)
+        self.assertEqual(self.backend.written, ["clip wsgi"])
+
+        res = wsgi_call(self.app, "GET", query="id=%d" % item_id)
+        self.assertEqual(res["data"]["item"]["text"], "clip wsgi")
+
+        res = wsgi_call(self.app, "POST", body={"action": "config", "interval": 3})
+        self.assertTrue(res["success"])
+        self.assertEqual(res["data"]["config"]["interval"], 3)
+        self.assertEqual(res["data"]["stats"]["total"], 2)
+
+        res = wsgi_call(self.app, "POST", body={"action": "delete", "id": item_id})
+        self.assertTrue(res["success"])
+        res = wsgi_call(self.app, "POST", body={"action": "clear", "keep_pinned": True})
+        self.assertTrue(res["success"])
+        self.assertEqual(res["data"]["deleted"], 1)
+
+        res = wsgi_call(self.app, "POST", body={"action": "unknown"})
+        self.assertFalse(res["success"])
+        self.assertIn("未知操作", res["message"])
+
+    def test_local_only_and_bad_input(self) -> None:
+        res = wsgi_call(self.app, "GET", remote="10.0.0.8")
+        self.assertFalse(res["success"])
+        self.assertEqual(str(res["code"]), "403")
+        res = wsgi_call(self.app, "POST", body={"action": "pin", "id": 999})
+        self.assertFalse(res["success"])
+        res = wsgi_call(self.app, "GET", query="id=999")
+        self.assertFalse(res["success"])
+
+
+if __name__ == "__main__":
+    unittest.main()
