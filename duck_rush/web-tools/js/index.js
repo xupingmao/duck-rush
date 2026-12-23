@@ -6,10 +6,18 @@ const openNewWindowBtn = document.getElementById('openNewWindowBtn');
 const toggleSidebarBtn = document.getElementById('toggleSidebarBtn');
 const sidebar = document.querySelector('.sidebar');
 const pageTabs = document.querySelector('.page-tabs');
+const iframeContainer = document.getElementById('iframeContainer');
+const frameLoading = document.getElementById('frameLoading');
+const frameLoadingText = document.getElementById('frameLoadingText');
 
 // 当前选中的菜单项和tab
 let currentMenuItem = null;
 let currentTabIndex = 0;
+
+// iframe 加载状态：token 用于丢弃快速切换时的旧 load 事件
+let frameLoadToken = 0;
+let frameLoadTimer = null;
+const FRAME_LOAD_TIMEOUT = 15000;
 
 // 初始化函数
 function init() {
@@ -18,6 +26,11 @@ function init() {
 
     // 添加导航事件监听器
     addNavEventListeners();
+
+    // 监听子页面就绪：先显示 loading，等 iframe load 后再渲染
+    if (contentFrame) {
+        contentFrame.addEventListener('load', handleFrameLoad);
+    }
 
     // 加载默认页面
     loadInitPage();
@@ -39,6 +52,89 @@ function init() {
 
     // 添加窗口大小变化事件监听器
     window.addEventListener('resize', handleResizeEvent);
+}
+
+/**
+ * 结束加载动画并展示 iframe 子页面
+ * @param {number} token - 本次加载的唯一标识，用于忽略过期回调
+ */
+function finishFrameLoad(token) {
+    if (token !== frameLoadToken) {
+        return;
+    }
+    if (frameLoadTimer) {
+        clearTimeout(frameLoadTimer);
+        frameLoadTimer = null;
+    }
+    if (iframeContainer) {
+        iframeContainer.classList.remove('loading');
+    }
+    if (frameLoading) {
+        frameLoading.setAttribute('aria-busy', 'false');
+    }
+}
+
+/**
+ * iframe load 事件处理：确认子页面 DOM 就绪后再淡入展示
+ */
+function handleFrameLoad() {
+    if (!iframeContainer || !iframeContainer.classList.contains('loading')) {
+        return;
+    }
+    let ready = true;
+    try {
+        const doc = contentFrame.contentDocument;
+        if (doc && doc.readyState !== 'complete') {
+            ready = false;
+        }
+    } catch (e) {
+        // 跨域页面无法读取 contentDocument，以 load 事件作为就绪依据
+    }
+    if (!ready) {
+        return;
+    }
+    // 等待子页面完成首次绘制，避免淡入时闪白
+    const token = frameLoadToken;
+    requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+            finishFrameLoad(token);
+        });
+    });
+}
+
+/**
+ * 加载 iframe 页面：先显示 loading 动画，等子页面 ready 后再渲染
+ * @param {string} url - 目标页面地址
+ */
+function navigateFrame(url) {
+    if (!iframeContainer || !frameLoading) {
+        contentFrame.src = url;
+        return;
+    }
+    const token = ++frameLoadToken;
+    if (frameLoadTimer) {
+        clearTimeout(frameLoadTimer);
+        frameLoadTimer = null;
+    }
+    if (!url) {
+        finishFrameLoad(token);
+        return;
+    }
+    // 已展示同一页面时不重复加载，避免无谓闪烁
+    if (contentFrame.getAttribute('src') === url && !iframeContainer.classList.contains('loading')) {
+        return;
+    }
+
+    iframeContainer.classList.add('loading');
+    frameLoading.setAttribute('aria-busy', 'true');
+    if (frameLoadingText) {
+        frameLoadingText.textContent = '正在加载页面…';
+    }
+    // 超时兜底：子页面长时间无响应时仍显示内容，避免永久遮罩
+    frameLoadTimer = setTimeout(function () {
+        finishFrameLoad(token);
+    }, FRAME_LOAD_TIMEOUT);
+    contentFrame.src = url;
 }
 
 /**
@@ -339,8 +435,8 @@ function loadPage(menuItem, tabInfo) {
     if (target) {
         window.open(url, target);
     } else {
-        // 加载 iframe
-        contentFrame.src = url;
+        // 加载 iframe（先显示 loading，子页面 ready 后再渲染）
+        navigateFrame(url);
     }
 
     // 更新浏览器历史记录
@@ -381,8 +477,8 @@ function updatePageTabs(menuItem) {
             document.querySelectorAll('.page-tab').forEach(t => t.classList.remove('active'));
             this.classList.add('active');
 
-            // 加载页面
-            contentFrame.src = url;
+            // 加载页面（先显示 loading，子页面 ready 后再渲染）
+            navigateFrame(url);
             // tab组件不需要展示标题
             pageTitle.textContent = "";
 

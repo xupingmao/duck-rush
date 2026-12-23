@@ -48,7 +48,13 @@
                     </button>
                 </div>
             </div>
-            <div class="iframe-container">
+            <div class="iframe-container" id="iframeContainer">
+                <div class="frame-loading" id="frameLoading" role="status" aria-live="polite" aria-busy="true">
+                    <div class="frame-loading-box">
+                        <div class="frame-spinner" aria-hidden="true"></div>
+                        <div class="frame-loading-text" id="frameLoadingText">正在加载页面…</div>
+                    </div>
+                </div>
                 <iframe id="contentFrame" src=""></iframe>
             </div>
         </div>
