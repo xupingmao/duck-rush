@@ -227,6 +227,13 @@ const menuConfig = [
         description: "基于 WSGI 接口的提醒事项，支持增删改查、到期倒计时与浏览器通知；与 duck-remind CLI / 守护进程共享数据。需要以 HTTP 模式启动。"
     },
     {
+        id: "git-workbench",
+        name: "Git 工作台",
+        icon: "🌿",
+        url: "pages/git.html",
+        description: "可视化查看工作区状态、提交历史、分支、标签与文件 diff，支持暂存/提交/拉取/推送等常用操作，与 duck-git CLI 共享核心。需要以 HTTP 模式启动。"
+    },
+    {
         id: "network",
         name: "网络工具",
         icon: "🌐",

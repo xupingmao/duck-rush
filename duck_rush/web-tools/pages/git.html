@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Git 工作台 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/git.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="git-app" id="gitApp">
+    <header class="git-header">
+        <div class="git-title">
+            <span class="git-logo">🦆</span>
+            <div>
+                <h1>Git 工作台</h1>
+                <p class="git-subtitle">与 duck-git CLI 共享核心，可视化查看状态、提交、分支与差异（需以 HTTP 模式启动）</p>
+            </div>
+        </div>
+        <div class="git-header-actions">
+            <button class="git-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+        </div>
+    </header>
+
+    <!-- row: 仓库路径和状态信息 -->
+    <section class="git-card git-top-row" aria-label="仓库路径和状态信息">
+        <form class="git-repo-line" id="repoForm" autocomplete="off">
+            <label class="git-repo-label" for="inputRepo">仓库路径</label>
+            <input class="git-input" id="inputRepo" type="text" placeholder="输入 git 仓库路径，如 C:/workspace/00-myprojects/duck-rush">
+            <button class="git-btn primary" id="btnSwitchRepo" type="submit">切换仓库</button>
+        </form>
+        <div class="git-recent" id="recentRepos"></div>
+        <div class="git-status-line" id="statusStrip">
+            <div class="git-status-item"><span class="git-stat-label">当前分支</span><strong class="git-stat-value" id="statBranch">-</strong><span class="git-stat-sub" id="statHead">-</span></div>
+            <div class="git-status-item"><span class="git-stat-label">工作区改动</span><strong class="git-stat-value" id="statDirty">-</strong><span class="git-stat-sub" id="statBreakdown">-</span></div>
+            <div class="git-status-item"><span class="git-stat-label">与上游同步</span><strong class="git-stat-value" id="statSync">-</strong><span class="git-stat-sub" id="statSyncSub">-</span></div>
+            <div class="git-status-item"><span class="git-stat-label">远端 / 标签 / 暂存</span><strong class="git-stat-value" id="statRepoInfo">-</strong><span class="git-stat-sub" id="statLastCommit">-</span></div>
+        </div>
+    </section>
+
+    <!-- select: 分支切换 -->
+    <section class="git-card git-branch-row" aria-label="分支切换">
+        <label class="git-repo-label" for="selBranch">分支切换</label>
+        <select class="git-select" id="selBranch" aria-label="选择并切换分支"></select>
+        <span class="git-meta" id="branchMeta"></span>
+        <div class="git-branch-new">
+            <input class="git-input compact" id="inputNewBranch" type="text" placeholder="新分支名称">
+            <button class="git-btn small" id="btnNewBranch" type="button">＋ 新建分支</button>
+        </div>
+    </section>
+
+    <!-- row: tab 切换区域 -->
+    <div class="git-tabs-row" id="mainTabs" role="tablist">
+        <button class="git-tab active" data-tab="workspace" type="button">工作区 <span class="git-tab-count" id="cntStatus">0</span></button>
+        <button class="git-tab" data-tab="history" type="button">历史 <span class="git-tab-count" id="cntCommits">0</span></button>
+        <button class="git-tab" data-tab="extras" type="button">仓库信息</button>
+        <div class="git-tabs-spacer"></div>
+        <button class="git-btn small" id="btnRefresh" type="button">🔄 刷新</button>
+    </div>
+
+    <!-- tab = 工作区：文件列表 | 文件 diff | 快捷操作 -->
+    <div class="git-pane active" data-pane="workspace">
+        <div class="git-cols git-cols-workspace">
+            <section class="git-card git-col" aria-label="文件列表">
+                <h2>📄 文件列表</h2>
+                <div class="git-toolbar">
+                    <div class="git-toolbar-left">
+                        <button class="git-btn small" id="btnSelectAll" type="button">全选</button>
+                        <button class="git-btn small" id="btnSelectNone" type="button">取消</button>
+                    </div>
+                    <select class="git-select small" id="selStatusFilter" aria-label="状态筛选">
+                        <option value="all">全部改动</option>
+                        <option value="staged">已暂存</option>
+                        <option value="unstaged">未暂存</option>
+                        <option value="untracked">未跟踪</option>
+                        <option value="conflicted">冲突</option>
+                    </select>
+                </div>
+                <div class="git-list" id="statusList"><div class="git-empty">暂无改动</div></div>
+                <p class="git-hint">勾选文件后在右侧执行操作；点击文件查看中间差异。</p>
+            </section>
+
+            <section class="git-card git-col" aria-label="文件 diff">
+                <div class="git-diff-head">
+                    <div class="git-diff-title">
+                        <h2 id="wsDiffTitle">文件差异</h2>
+                        <span class="git-meta" id="wsDiffMeta">点击左侧文件查看 diff</span>
+                    </div>
+                    <div class="git-diff-actions">
+                        <button class="git-btn small" id="btnCopyWsDiff" type="button">📄 复制</button>
+                        <button class="git-btn small" id="btnCloseWsDiff" type="button">✕ 关闭</button>
+                    </div>
+                </div>
+                <div class="git-diff-stat" id="wsDiffStat" hidden></div>
+                <pre class="git-diff-content" id="wsDiffContent">点击左侧「文件列表」中的文件，查看详细改动。</pre>
+            </section>
+
+            <section class="git-card git-col" aria-label="快捷操作">
+                <h2>⚡ 快捷操作</h2>
+                <div class="git-op-stack">
+                    <div class="git-op-label">同步</div>
+                    <div class="git-op-grid">
+                        <button class="git-btn small" id="btnQuickFetch" type="button">⬇ Fetch</button>
+                        <button class="git-btn small" id="btnQuickPull" type="button">⬇ Pull</button>
+                        <button class="git-btn small" id="btnQuickPush" type="button">⬆ Push</button>
+                        <button class="git-btn small" id="btnQuickStatus" type="button">📋 status</button>
+                    </div>
+                    <div class="git-op-label">暂存与提交</div>
+                    <div class="git-op-row">
+                        <button class="git-btn small" id="btnStage" type="button">＋ 暂存选中</button>
+                        <button class="git-btn small" id="btnUnstage" type="button">－ 取消暂存</button>
+                    </div>
+                    <button class="git-btn small danger" id="btnDiscard" type="button">✕ 放弃选中改动</button>
+                    <input class="git-input" id="inputCommitMsg" type="text" placeholder="提交说明 (commit message)…">
+                    <button class="git-btn primary" id="btnCommit" type="button">✓ 提交已暂存</button>
+                    <div class="git-op-label">暂存栈 (stash)</div>
+                    <input class="git-input" id="inputStashMsg" type="text" placeholder="stash 说明（可选）">
+                    <div class="git-op-row">
+                        <button class="git-btn small" id="btnStash" type="button">📦 暂存</button>
+                        <button class="git-btn small" id="btnStashPop" type="button">↩ 弹出</button>
+                    </div>
+                    <div class="git-op-label">最近执行</div>
+                    <div class="git-history" id="actionHistory"><div class="git-empty">暂无操作记录</div></div>
+                    <p class="git-hint">所有写操作仅作用于当前仓库，执行前请确认工作区状态。</p>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- tab = 历史：commit 列表 | 文件列表 | 文件 diff -->
+    <div class="git-pane" data-pane="history">
+        <div class="git-cols git-cols-history">
+            <section class="git-card git-col" aria-label="commit 列表">
+                <div class="git-col-head">
+                    <h2>📝 commit 列表</h2>
+                    <select class="git-select small" id="selLogLimit" aria-label="显示条数">
+                        <option value="20">20</option>
+                        <option value="30" selected>30</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                    </select>
+                </div>
+                <div class="git-list" id="logList"><div class="git-empty">加载中…</div></div>
+            </section>
+
+            <section class="git-card git-col" aria-label="提交文件列表">
+                <div class="git-col-head">
+                    <h2>📄 文件列表</h2>
+                    <span class="git-meta" id="commitFilesTitle">选择提交</span>
+                </div>
+                <div class="git-list" id="commitFilesList"><div class="git-empty">点击左侧提交查看涉及文件</div></div>
+            </section>
+
+            <section class="git-card git-col" aria-label="提交文件 diff">
+                <div class="git-diff-head">
+                    <div class="git-diff-title">
+                        <h2 id="histDiffTitle">文件差异</h2>
+                        <span class="git-meta" id="histDiffMeta">点击中间文件查看该提交中的改动</span>
+                    </div>
+                    <div class="git-diff-actions">
+                        <button class="git-btn small" id="btnCopyHistDiff" type="button">📄 复制</button>
+                    </div>
+                </div>
+                <div class="git-diff-stat" id="histDiffStat" hidden></div>
+                <pre class="git-diff-content" id="histDiffContent">点击「文件列表」中的文件，查看该提交内的详细差异。</pre>
+            </section>
+        </div>
+    </div>
+
+    <!-- tab = 仓库信息：远端 / 标签 / stash / 工具箱 / 作者统计 -->
+    <div class="git-pane" data-pane="extras">
+        <div class="git-cols git-cols-extras">
+            <section class="git-card git-col">
+                <h2>🌐 远端仓库</h2>
+                <div class="git-list" id="remoteList"><div class="git-empty">加载中…</div></div>
+                <h2 class="git-secondary-title">🏷 标签</h2>
+                <div class="git-list" id="tagList"><div class="git-empty">加载中…</div></div>
+                <h2 class="git-secondary-title">📦 暂存栈 (stash)</h2>
+                <div class="git-list" id="stashList"><div class="git-empty">加载中…</div></div>
+            </section>
+            <section class="git-card git-col">
+                <h2>🧰 工具箱</h2>
+                <p class="git-hint">与 <code>duck-git</code> 终端启动器共享工具清单。标记「Web 可运行」的可直接执行，其余请在终端使用。</p>
+                <div class="git-list" id="toolsList"><div class="git-empty">加载中…</div></div>
+            </section>
+            <section class="git-card git-col">
+                <h2>📊 作者提交统计</h2>
+                <div class="git-op-row">
+                    <label class="git-inline-label" for="selContribLimit">最近</label>
+                    <select class="git-select small" id="selContribLimit">
+                        <option value="100">100</option>
+                        <option value="200" selected>200</option>
+                        <option value="500">500</option>
+                    </select>
+                    <button class="git-btn small" id="btnContrib" type="button">统计</button>
+                </div>
+                <div class="git-list" id="contribList"><div class="git-empty">点击「统计」加载</div></div>
+            </section>
+        </div>
+    </div>
+
+    <div class="git-result-overlay" id="resultOverlay" hidden>
+        <div class="git-card git-result-dialog" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+            <div class="git-result-head">
+                <h2 id="resultTitle">执行结果</h2>
+                <button class="git-btn small" id="btnCloseResult" type="button">✕ 关闭</button>
+            </div>
+            <div class="git-result-command" id="resultCommand"></div>
+            <pre class="git-result-output" id="resultOutput"></pre>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/git.js"></script>
+</body>
+</html>
