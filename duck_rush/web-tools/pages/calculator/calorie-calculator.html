@@ -3,8 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>热量计算器</title>
+    <meta name="tool-name" content="卡路里计算器">
+    <meta name="tool-description" content="用于计算食物热量的工具，帮助您管理和控制饮食。">
+    <title>卡路里计算器 | Duck Rush</title>
     <style>
+        :root {
+            --primary: #667eea;
+            --primary-dark: #5568d6;
+            --accent: #764ba2;
+            --heading: #2d3748;
+            --text: #3b4758;
+            --muted: #64748b;
+            --border: #e2e8f0;
+            --surface: #f8fafc;
+            --surface-alt: #f1f4fa;
+            --header-bg: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
         * {
             margin: 0;
             padding: 0;
@@ -12,475 +27,462 @@
         }
 
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
             line-height: 1.6;
-            color: #333;
+            color: var(--text);
             background: #eef1f6;
             min-height: 100vh;
+            padding: 14px;
         }
 
         .container {
             max-width: none;
             margin: 0;
-            padding: 14px;
-            background: white;
+            background: #fff;
             border-radius: 12px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-        
+            box-shadow: 0 8px 32px rgba(15, 23, 42, 0.08);
             overflow: hidden;
+        }
 
-                h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
+        header {
+            background: var(--header-bg);
+            color: #fff;
+            padding: 14px 20px;
+        }
+
+        header h1 {
             font-size: 1.15rem;
             font-weight: 700;
-            text-align: left;
-        }
-        }
-
-        h2 {
-            color: #4a5568;
-            margin: 20px 0 15px;
-            font-size: 1.5rem;
-            border-bottom: 2px solid #e2e8f0;
-            padding-bottom: 8px;
+            letter-spacing: 0.02em;
         }
 
+        .header-subtitle {
+            font-size: 0.8rem;
+            opacity: 0.9;
+            margin-top: 2px;
+        }
+
+        main {
+            padding: 18px 20px 22px;
+        }
+
+        h2, h3 {
+            color: var(--heading);
+            font-weight: 650;
+        }
+
+        h3 {
+            margin: 0 0 14px;
+            font-size: 1.05rem;
+        }
+
+        /* ---- 本地 Tabs 组件样式：主导航 ---- */
+        .tab-container {
+            margin-bottom: 4px;
+        }
+
+        .tab-header {
+            display: flex;
+            gap: 6px;
+            padding: 6px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+        }
+
+        .tab-item {
+            flex: 1;
+            padding: 10px 16px;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--muted);
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+        }
+
+        .tab-item:hover {
+            color: var(--primary);
+            background: #e8edff;
+        }
+
+        .tab-item.active {
+            color: #fff;
+            background: var(--header-bg);
+            box-shadow: 0 3px 10px rgba(102, 126, 234, 0.28);
+        }
+
+        .tab-content {
+            display: none;
+            padding: 18px 0 4px;
+            animation: fadeIn 0.25s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ---- 本地 Tabs 组件样式：转换方向分段控件 ---- */
+        .conversion-tabs {
+            margin-bottom: 16px;
+        }
+
+        .conversion-tabs .tab-header {
+            background: var(--surface-alt);
+            border-radius: 10px;
+            padding: 4px;
+        }
+
+        .conversion-tabs .sub-tab-item {
+            flex: 1;
+            text-align: center;
+            padding: 8px 12px;
+            font-size: 0.88rem;
+            font-weight: 550;
+            color: var(--muted);
+            cursor: pointer;
+            user-select: none;
+            border-radius: 7px;
+            transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+        }
+
+        .conversion-tabs .sub-tab-item:hover {
+            color: var(--primary);
+            background: #e8edff;
+        }
+
+        .conversion-tabs .sub-tab-item.active {
+            color: var(--primary);
+            background: #fff;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+        }
+
+        /* ---- 卡片与表单 ---- */
         .grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 20px;
-            margin: 20px 0;
+            gap: 18px;
         }
 
         .card {
-            background: #f8fafc;
-            padding: 14px;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+            background: var(--surface);
+            padding: 18px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
         }
 
         .form-group {
-            margin-bottom: 15px;
+            margin-bottom: 14px;
         }
 
         label {
             display: block;
-            margin-bottom: 5px;
-            font-weight: 500;
-            color: #4a5568;
+            margin-bottom: 6px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--heading);
         }
 
-        input, select, button {
+        input, select {
             width: 100%;
-            padding: 10px;
-            border: 1px solid #e2e8f0;
-            border-radius: 6px;
-            font-size: 1rem;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #fff;
+            font-size: 0.95rem;
+            color: var(--text);
+            transition: border-color 0.2s, box-shadow 0.2s;
         }
 
         input:focus, select:focus {
             outline: none;
-            border-color: #667eea;
-            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.14);
         }
 
-        button {
-            background: #667eea;
-            color: white;
-            border: none;
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            padding: 10px 16px;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            background: var(--header-bg);
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 600;
             cursor: pointer;
-            font-weight: 500;
-            transition: background 0.2s;
+            transition: filter 0.2s, transform 0.15s, box-shadow 0.2s;
         }
 
-        button:hover {
-            background: #5a6fd8;
+        .btn:hover {
+            filter: brightness(1.05);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.28);
+        }
+
+        .btn:active {
+            transform: translateY(0);
         }
 
         .result {
-            margin-top: 15px;
-            padding: 15px;
-            background: #e6ffed;
-            border: 1px solid #a3d9b1;
-            border-radius: 6px;
-            font-weight: 500;
+            margin-top: 14px;
+            padding: 12px 14px;
+            background: #ecfdf5;
+            border: 1px solid #bbf7d0;
+            border-left: 4px solid #10b981;
+            border-radius: 8px;
+            color: #065f46;
+            font-size: 0.92rem;
+            line-height: 1.8;
         }
 
-        .food-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 20px 0;
+        /* ---- 食物热量页 ---- */
+        .food-layout {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
         }
 
-        .food-table th, .food-table td {
-            padding: 12px;
-            text-align: left;
-            border-bottom: 1px solid #e2e8f0;
+        .calculator-section {
+            flex: 1;
+            min-width: 300px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px;
         }
 
-        .food-table th {
-            background: #f1f5f9;
-            font-weight: 600;
-        }
-
-        .food-table tr:hover {
-            background: #f8fafc;
-        }
-
-        .add-food-btn {
-            width: auto;
-            padding: 8px 16px;
-            margin: 10px 0;
-        }
-
-        .total-calories {
-            margin-top: 20px;
-            padding: 20px;
-            background: #fff3cd;
-            border: 1px solid #ffeaa7;
-            border-radius: 6px;
-            font-size: 1.2rem;
-            font-weight: 600;
-            text-align: center;
+        .food-section {
+            flex: 1;
+            min-width: 300px;
         }
 
         .food-list {
-            margin: 15px 0;
+            margin: 16px 0;
+            min-height: 44px;
+        }
+
+        .food-empty {
+            color: var(--muted);
+            font-size: 0.88rem;
+            padding: 10px 4px;
         }
 
         .food-item {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 10px;
-            background: #f8fafc;
-            border-radius: 6px;
-            margin-bottom: 10px;
+            gap: 10px;
+            padding: 9px 12px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            font-size: 0.92rem;
+        }
+
+        .food-item strong {
+            color: var(--heading);
         }
 
         .remove-food {
-            background: #e53e3e;
-            padding: 5px 10px;
-            font-size: 0.8rem;
+            padding: 4px 10px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            background: #ef5350;
+            color: #fff;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.2s;
         }
 
         .remove-food:hover {
-            background: #c53030;
+            background: #dc3535;
         }
 
-        /* Tab导航样式 */
-        .tab-container {
-            margin: 20px 0;
-        }
-
-        .tabs {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 20px;
-            border-bottom: 2px solid #e2e8f0;
-            padding-bottom: 10px;
-        }
-
-        .tab-btn {
-            background: #f1f5f9;
-            color: #4a5568;
-            border: 1px solid #e2e8f0;
-            padding: 10px 20px;
-            border-radius: 6px 6px 0 0;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .tab-btn:hover {
-            background: #e2e8f0;
-        }
-
-        .tab-btn.active {
-            background: #667eea;
-            color: white;
-            border-color: #667eea;
-        }
-
-        .tab-content {
-            display: none;
-            animation: fadeIn 0.3s ease-in-out;
-        }
-
-        .tab-content.active {
-            display: block;
-        }
-
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(10px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        .tab-content h3 {
-            color: #4a5568;
-            margin: 20px 0 15px;
-            font-size: 1.2rem;
-        }
-
-        /* 食物卡片样式 */
-        .food-section {
-            margin-bottom: 30px;
+        .total-calories {
+            padding: 14px 16px;
+            background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+            border: 1px solid #fde68a;
+            border-radius: 10px;
+            color: #92400e;
+            font-size: 1.1rem;
+            font-weight: 650;
+            text-align: center;
         }
 
         .food-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-            gap: 12px;
-            margin-top: 15px;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 10px;
         }
 
         .food-card {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 10px;
             padding: 12px;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            transition: transform 0.2s, box-shadow 0.2s;
+            gap: 8px;
+            transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
         }
 
         .food-card:hover {
             transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            border-color: #c7d2fe;
+            box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
         }
 
         .food-card .food-name {
-            font-weight: 600;
-            margin-bottom: 8px;
+            font-weight: 650;
             font-size: 0.95rem;
-            color: #2d3748;
+            color: var(--heading);
         }
 
         .food-card .food-calories {
-            font-size: 0.85rem;
-            color: #4a5568;
-            margin-bottom: 12px;
+            font-size: 0.82rem;
+            color: var(--muted);
         }
 
         .food-card .add-btn {
-            background: #667eea;
-            color: white;
-            border: none;
-            padding: 6px 12px;
-            border-radius: 4px;
-            font-size: 0.8rem;
+            padding: 6px 10px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            background: #eef2ff;
+            color: var(--primary-dark);
+            font-size: 0.82rem;
+            font-weight: 600;
             cursor: pointer;
-            transition: background 0.2s;
+            transition: background 0.2s, color 0.2s;
         }
 
         .food-card .add-btn:hover {
-            background: #5a6fd8;
-        }
-
-        .food-layout {
-            display: flex;
-            gap: 20px;
-            margin: 20px 0;
-        }
-
-        .calculator-section {
-            flex: 1;
-            min-width: 300px;
-            background: #f8fafc;
-            border-radius: 8px;
-            padding: 20px;
-            border: 1px solid #e2e8f0;
-        }
-
-        .food-section {
-            flex: 1;
-            min-width: 300px;
+            background: var(--primary);
+            color: #fff;
         }
 
         @media (max-width: 768px) {
-            .food-layout {
-                flex-direction: column;
-            }
-        }
-
-        /* 转换类型tab样式 */
-        .conversion-tabs {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 15px;
-        }
-
-        .conversion-tab {
-            flex: 1;
-            background: #f1f5f9;
-            color: #4a5568;
-            border: 1px solid #e2e8f0;
-            padding: 10px;
-            border-radius: 6px;
-            cursor: pointer;
-            transition: all 0.2s;
-            font-size: 0.9rem;
-        }
-
-        .conversion-tab:hover {
-            background: #e2e8f0;
-        }
-
-        .conversion-tab.active {
-            background: #667eea;
-            color: white;
-            border-color: #667eea;
-        }
-
-        @media (max-width: 768px) {
-            .container {
-                margin: 0;
-                padding: 14px;
-            
-            overflow: hidden;
-
-                    h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
-        }
-
-            .grid {
-                grid-template-columns: 1fr;
-            }
-
-            .tabs {
-                flex-direction: column;
-                gap: 5px;
-            }
-
-            .tab-btn {
-                width: 100%;
-                text-align: left;
-            }
+            body { padding: 8px; }
+            main { padding: 14px; }
+            .tab-header { gap: 4px; padding: 4px; }
+            .tab-item { padding: 8px 10px; font-size: 0.88rem; }
+            .food-layout { flex-direction: column; }
+            .calculator-section, .food-section { width: 100%; min-width: 0; }
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <h1>热量计算器</h1>
+        <header>
+            <h1>🔥 热量计算器</h1>
+            <p class="header-subtitle">热量换算 · 基础代谢 · 食物热量</p>
+        </header>
 
-        <!-- Tab导航 -->
-        <div class="tab-container">
-            <div class="tabs">
-                <button class="tab-btn active" onclick="switchTab('conversion')">热量转换</button>
-                <button class="tab-btn" onclick="switchTab('bmr')">基础代谢</button>
-                <button class="tab-btn" onclick="switchTab('food')">食物热量</button>
-            </div>
+        <main>
+            <!-- 主 Tabs：由本地 js/components/tabs.js 驱动 -->
+            <div class="tab-container" id="mainTabContainer">
+                <div class="tab-header">
+                    <div class="tab-item">热量转换</div>
+                    <div class="tab-item">基础代谢</div>
+                    <div class="tab-item">食物热量</div>
+                </div>
 
-            <!-- Tab内容 -->
-            <div class="tab-content active" id="conversion">
-                <div class="grid">
-                    <div class="card">
-                        <div class="conversion-tabs">
-                            <button class="conversion-tab active" data-type="kj-to-kcal">千焦耳 → 卡路里</button>
-                            <button class="conversion-tab" data-type="kcal-to-kj">卡路里 → 千焦耳</button>
-                        </div>
-                        <div class="form-group">
-                            <label id="inputLabel">卡路里 (kcal)</label>
-                            <input type="number" id="conversionInput" placeholder="输入数值">
-                        </div>
-                        <button onclick="convertCalories()">转换</button>
-                        <div class="result" id="conversionResult">
-                            结果将显示在这里
+                <div class="tab-content" id="conversion">
+                    <div class="grid">
+                        <div class="card">
+                            <div class="conversion-tabs" id="conversionTabContainer">
+                                <div class="tab-header">
+                                    <div class="sub-tab-item" data-type="kj-to-kcal">千焦耳 → 卡路里</div>
+                                    <div class="sub-tab-item" data-type="kcal-to-kj">卡路里 → 千焦耳</div>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label id="inputLabel">千焦耳 (kJ)</label>
+                                <input type="number" id="conversionInput" placeholder="输入千焦耳">
+                            </div>
+                            <button class="btn" type="button" onclick="convertCalories()">转换</button>
+                            <div class="result" id="conversionResult">输入数值后点击转换查看结果</div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="tab-content" id="bmr">
-                <div class="grid">
-                    <div class="card">
-                        <div class="form-group">
-                            <label for="gender">性别</label>
-                            <select id="gender">
-                                <option value="male">男</option>
-                                <option value="female">女</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="age">年龄</label>
-                            <input type="number" id="age" placeholder="输入年龄">
-                        </div>
-                        <div class="form-group">
-                            <label for="height">身高 (cm)</label>
-                            <input type="number" id="height" placeholder="输入身高">
-                        </div>
-                        <div class="form-group">
-                            <label for="weight">体重 (kg)</label>
-                            <input type="number" id="weight" placeholder="输入体重">
-                        </div>
-                        <button onclick="calculateBMR()">计算基础代谢</button>
-                        <div class="result" id="bmrResult">
-                            结果将显示在这里
+                <div class="tab-content" id="bmr">
+                    <div class="grid">
+                        <div class="card">
+                            <div class="form-group">
+                                <label for="gender">性别</label>
+                                <select id="gender">
+                                    <option value="male">男</option>
+                                    <option value="female">女</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="age">年龄</label>
+                                <input type="number" id="age" placeholder="输入年龄">
+                            </div>
+                            <div class="form-group">
+                                <label for="height">身高 (cm)</label>
+                                <input type="number" id="height" placeholder="输入身高">
+                            </div>
+                            <div class="form-group">
+                                <label for="weight">体重 (kg)</label>
+                                <input type="number" id="weight" placeholder="输入体重">
+                            </div>
+                            <button class="btn" type="button" onclick="calculateBMR()">计算基础代谢</button>
+                            <div class="result" id="bmrResult">结果将显示在这里</div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="tab-content" id="food">
-                <div class="food-layout">
-                    <!-- 左侧：计算器部分 -->
-                    <div class="calculator-section">
-                        <h3>添加食物计算总热量</h3>
-                        <div class="grid">
-                            <div class="card">
-                                <div class="form-group">
-                                    <label for="foodName">食物名称</label>
-                                    <select id="foodName">
-                                        <!-- 食物选项将通过JavaScript动态添加 -->
-                                    </select>
-                                </div>
-                                <div class="form-group">
-                                    <label for="foodAmount">重量 (g)</label>
-                                    <input type="number" id="foodAmount" placeholder="输入重量" value="100">
-                                </div>
-                                <button onclick="addFood()">添加食物</button>
+                <div class="tab-content" id="food">
+                    <div class="food-layout">
+                        <!-- 左侧：计算器部分 -->
+                        <div class="calculator-section">
+                            <h3>添加食物计算总热量</h3>
+                            <div class="form-group">
+                                <label for="foodName">食物名称</label>
+                                <select id="foodName">
+                                    <!-- 食物选项将通过JavaScript动态添加 -->
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="foodAmount">重量 (g)</label>
+                                <input type="number" id="foodAmount" placeholder="输入重量" value="100">
+                            </div>
+                            <button class="btn" type="button" onclick="addFood()">添加食物</button>
+
+                            <!-- 已添加的食物列表 -->
+                            <div class="food-list" id="foodList">
+                                <div class="food-empty">还没有添加食物，从下方选择或输入后添加</div>
+                            </div>
+
+                            <!-- 总热量 -->
+                            <div class="total-calories" id="totalCalories">总热量: 0 kcal</div>
+                        </div>
+
+                        <!-- 右侧：常见食物热量表 -->
+                        <div class="food-section">
+                            <h3>常见食物热量表</h3>
+                            <div class="food-grid" id="foodGrid">
+                                <!-- 食物卡片将通过JavaScript动态添加 -->
                             </div>
                         </div>
-
-                        <!-- 已添加的食物列表 -->
-                        <div class="food-list" id="foodList">
-                            <!-- 已添加的食物将显示在这里 -->
-                        </div>
-
-                        <!-- 总热量 -->
-                        <div class="total-calories" id="totalCalories">
-                            总热量: 0 kcal
-                        </div>
-                    </div>
-
-                    <!-- 右侧：常见食物热量表 -->
-                    <div class="food-section">
-                        <h3>常见食物热量表</h3>
-                        <div class="food-grid" id="foodGrid">
-                            <!-- 食物卡片将通过JavaScript动态添加 -->
-                        </div>
                     </div>
                 </div>
             </div>
-        </div>
+        </main>
     </div>
 
+    <script src="../../js/components/tabs.js"></script>
     <script>
         // 常见食物热量数据 (kcal/100g)
         const foodData = [
@@ -508,9 +510,25 @@
 
         // 已添加的食物
         let addedFoods = [];
+        let conversionTabs = null;
+
+        // 获取当前转换方向
+        function getConversionType() {
+            const index = conversionTabs.getActiveIndex();
+            const tab = conversionTabs.getTab(index);
+            return tab ? tab.dataset.type : 'kj-to-kcal';
+        }
 
         // 初始化页面
         function init() {
+            // 使用本地 Tabs 组件初始化主导航与转换方向
+            new Tabs('#mainTabContainer', { animate: false });
+            conversionTabs = new Tabs('#conversionTabContainer', {
+                animate: false,
+                tabClass: 'sub-tab-item'
+            });
+            conversionTabs.on('change', updateInputLabel);
+
             updateInputLabel();
             populateFoodGrid();
             populateFoodSelect();
@@ -520,14 +538,14 @@
         function populateFoodGrid() {
             const foodGrid = document.getElementById('foodGrid');
             foodGrid.innerHTML = '';
-            
+
             foodData.forEach(food => {
                 const foodCard = document.createElement('div');
                 foodCard.className = 'food-card';
                 foodCard.innerHTML = `
                     <div class="food-name">${food.name}</div>
                     <div class="food-calories">${food.calories} kcal/100g</div>
-                    <button class="add-btn" onclick="addFoodByName('${food.name}')">添加</button>
+                    <button class="add-btn" type="button" onclick="addFoodByName('${food.name}')">添加</button>
                 `;
                 foodGrid.appendChild(foodCard);
             });
@@ -537,7 +555,7 @@
         function populateFoodSelect() {
             const select = document.getElementById('foodName');
             select.innerHTML = '';
-            
+
             foodData.forEach(food => {
                 const option = document.createElement('option');
                 option.value = food.name;
@@ -548,14 +566,14 @@
 
         // 热量转换
         function convertCalories() {
-            const conversionType = document.querySelector('.conversion-tab.active').dataset.type;
+            const conversionType = getConversionType();
             const inputValue = parseFloat(document.getElementById('conversionInput').value);
-            
+
             if (isNaN(inputValue)) {
                 document.getElementById('conversionResult').innerHTML = '请输入有效的数值';
                 return;
             }
-            
+
             let result;
             if (conversionType === 'kcal-to-kj') {
                 const joules = inputValue * 4.184;
@@ -572,16 +590,15 @@
                     ${inputValue} kJ = ${calories.toFixed(2)} 卡路里 (kcal)
                 `;
             }
-            
+
             document.getElementById('conversionResult').innerHTML = result;
         }
 
         // 动态更新输入标签
         function updateInputLabel() {
-            const conversionType = document.querySelector('.conversion-tab.active').dataset.type;
             const inputLabel = document.getElementById('inputLabel');
-            
-            if (conversionType === 'kcal-to-kj') {
+
+            if (getConversionType() === 'kcal-to-kj') {
                 inputLabel.textContent = '卡路里 (kcal)';
                 document.getElementById('conversionInput').placeholder = '输入卡路里';
             } else {
@@ -590,35 +607,25 @@
             }
         }
 
-        // 处理转换类型tab点击
-        function handleConversionTabClick(event) {
-            // 移除所有tab的active类
-            document.querySelectorAll('.conversion-tab').forEach(tab => tab.classList.remove('active'));
-            // 给当前点击的tab添加active类
-            event.target.classList.add('active');
-            // 更新输入标签
-            updateInputLabel();
-        }
-
         // 计算基础代谢 (使用Harris-Benedict公式)
         function calculateBMR() {
             const gender = document.getElementById('gender').value;
             const age = parseInt(document.getElementById('age').value);
             const height = parseInt(document.getElementById('height').value);
             const weight = parseInt(document.getElementById('weight').value);
-            
+
             if (isNaN(age) || isNaN(height) || isNaN(weight)) {
                 document.getElementById('bmrResult').innerHTML = '请输入有效的数值';
                 return;
             }
-            
+
             let bmr;
             if (gender === 'male') {
                 bmr = 88.362 + (13.397 * weight) + (4.799 * height) - (5.677 * age);
             } else {
                 bmr = 447.593 + (9.247 * weight) + (3.098 * height) - (4.330 * age);
             }
-            
+
             document.getElementById('bmrResult').innerHTML = `
                 基础代谢率: ${bmr.toFixed(2)} kcal/天<br>
                 这是您在静息状态下每天消耗的热量
@@ -637,12 +644,12 @@
         function addFood() {
             const foodName = document.getElementById('foodName').value;
             const amount = parseInt(document.getElementById('foodAmount').value);
-            
+
             if (isNaN(amount) || amount <= 0) {
                 alert('请输入有效的重量');
                 return;
             }
-            
+
             const food = foodData.find(f => f.name === foodName);
             if (food) {
                 addFoodItem(food.name, amount, food.calories);
@@ -652,13 +659,13 @@
         // 添加食物项目
         function addFoodItem(name, amount, caloriesPer100g) {
             const totalCalories = (caloriesPer100g * amount) / 100;
-            
+
             addedFoods.push({
                 name,
                 amount,
                 calories: totalCalories
             });
-            
+
             updateFoodList();
             updateTotalCalories();
         }
@@ -667,15 +674,18 @@
         function updateFoodList() {
             const foodList = document.getElementById('foodList');
             foodList.innerHTML = '';
-            
+
+            if (addedFoods.length === 0) {
+                foodList.innerHTML = '<div class="food-empty">还没有添加食物，从下方选择或输入后添加</div>';
+                return;
+            }
+
             addedFoods.forEach((food, index) => {
                 const foodItem = document.createElement('div');
                 foodItem.className = 'food-item';
                 foodItem.innerHTML = `
-                    <div>
-                        <strong>${food.name}</strong>: ${food.amount}g (${food.calories.toFixed(1)} kcal)
-                    </div>
-                    <button class="remove-food" onclick="removeFood(${index})">移除</button>
+                    <div><strong>${food.name}</strong>: ${food.amount}g (${food.calories.toFixed(1)} kcal)</div>
+                    <button class="remove-food" type="button" onclick="removeFood(${index})">移除</button>
                 `;
                 foodList.appendChild(foodItem);
             });
@@ -694,30 +704,8 @@
             document.getElementById('totalCalories').textContent = `总热量: ${total.toFixed(1)} kcal`;
         }
 
-        // 切换Tab
-        function switchTab(tabId) {
-            // 移除所有tab按钮的active类
-            const tabBtns = document.querySelectorAll('.tab-btn');
-            tabBtns.forEach(btn => btn.classList.remove('active'));
-            
-            // 给当前点击的tab按钮添加active类
-            event.target.classList.add('active');
-            
-            // 隐藏所有tab内容
-            const tabContents = document.querySelectorAll('.tab-content');
-            tabContents.forEach(content => content.classList.remove('active'));
-            
-            // 显示对应的tab内容
-            document.getElementById(tabId).classList.add('active');
-        }
-
         // 初始化
         init();
-
-        // 添加转换类型tab点击事件监听器
-        document.querySelectorAll('.conversion-tab').forEach(tab => {
-            tab.addEventListener('click', handleConversionTabClick);
-        });
     </script>
 </body>
 </html>
