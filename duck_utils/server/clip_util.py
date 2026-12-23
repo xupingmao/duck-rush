@@ -26,6 +26,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -48,7 +49,12 @@ MAX_MAX_ENTRIES: int = 100000
 DEFAULT_MAX_CHARS: int = 200000
 MIN_MAX_CHARS: int = 1000
 MAX_MAX_CHARS: int = 5000000
+HARD_MAX_CHARS: int = MAX_MAX_CHARS
+MAX_DB_CHARS: int = 20000000
+MAX_REQUEST_BYTES: int = 64 * 1024
+MAX_READ_CHUNK: int = 65536
 PREVIEW_CHARS: int = 160
+PREVIEW_SCAN_CHARS: int = 4096
 MAX_LIST_LIMIT: int = 200
 
 CF_UNICODETEXT: int = 13
@@ -59,6 +65,35 @@ class ClipError(ValueError):
     """剪贴板读写或历史存储错误。"""
 
 
+class ClipboardLimitError(ClipError):
+    """剪贴板内容超过大小上限，读取已中止。"""
+
+
+def resolve_read_limit(max_chars: Optional[int]) -> int:
+    """把外部传入的字符上限夹到允许范围，作为读取阶段的硬预算。"""
+    try:
+        value = int(max_chars) if max_chars is not None else DEFAULT_MAX_CHARS
+    except (TypeError, ValueError):
+        value = DEFAULT_MAX_CHARS
+    return max(MIN_MAX_CHARS, min(value, HARD_MAX_CHARS))
+
+
+def _check_write_size(text: str) -> None:
+    if len(text) > HARD_MAX_CHARS:
+        raise ClipError("内容超过 %d 字符上限，无法写回剪贴板" % HARD_MAX_CHARS)
+
+
+def _kill_process(proc: "subprocess.Popen[bytes]") -> None:
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def format_time(ts: float) -> str:
     """时间戳转本地时间字符串。"""
     if not ts:
@@ -67,33 +102,38 @@ def format_time(ts: float) -> str:
 
 
 def hash_text(text: str) -> str:
-    """计算文本内容哈希（去重依据）。"""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """计算文本内容哈希（去重依据）；分块编码避免大文本产生成倍内存峰值。"""
+    digest = hashlib.sha256()
+    for start in range(0, len(text), MAX_READ_CHUNK):
+        digest.update(text[start:start + MAX_READ_CHUNK].encode("utf-8"))
+    return digest.hexdigest()
 
 
 def preview_text(text: str, limit: int = PREVIEW_CHARS) -> str:
-    """生成单行预览：取第一行非空内容，超长截断加省略号。"""
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    first_line = ""
-    for line in normalized.split("\n"):
-        stripped = line.strip()
-        if stripped:
-            first_line = stripped
+    """生成单行预览：只扫描开头部分，超长截断加省略号。"""
+    sample = text[:PREVIEW_SCAN_CHARS]
+    normalized = sample.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    first_idx = -1
+    for idx, line in enumerate(lines):
+        if line.strip():
+            first_idx = idx
             break
-    if not first_line:
-        first_line = normalized.strip()
-    first_line = " ".join(first_line.split())
+    first_line = " ".join(lines[first_idx].split()) if first_idx >= 0 else ""
+    terminated = first_idx >= 0 and first_idx < len(lines) - 1
     if len(first_line) > limit:
         return first_line[: limit - 1] + "…"
+    if len(text) > PREVIEW_SCAN_CHARS and not terminated:
+        return (first_line[: limit - 1] + "…") if len(first_line) >= limit else (first_line + "…")
     return first_line
 
 
 def count_lines(text: str) -> int:
-    """统计行数（空串为 0）。"""
+    """统计行数（空串为 0）；不构造替换后的整串副本。"""
     if not text:
         return 0
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    return normalized.count("\n") + 1
+    # 与 text.replace("\r\n", "\n").replace("\r", "\n").count("\n") + 1 等价
+    return text.count("\n") + text.count("\r") - text.count("\r\n") + 1
 
 
 def _decode_bytes(data: Optional[bytes]) -> str:
@@ -119,7 +159,8 @@ class ClipboardBackend:
 
     name: str = "base"
 
-    def read_text(self) -> Optional[str]:
+    def read_text(self, max_chars: Optional[int] = None) -> Optional[str]:
+        """读取文本；超过 max_chars 时抛 ClipboardLimitError，避免撑爆内存。"""
         raise NotImplementedError
 
     def write_text(self, text: str) -> None:
@@ -138,22 +179,60 @@ class CommandClipboardBackend(ClipboardBackend):
         self.read_cmd = read_cmd
         self.write_cmd = write_cmd
 
-    def read_text(self) -> Optional[str]:
+    def read_text(self, max_chars: Optional[int] = None) -> Optional[str]:
+        limit = resolve_read_limit(max_chars)
+        max_bytes = limit * 4 + 4096  # UTF-8 最坏 4 字节/字符 + 命令行尾随换行
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 self.read_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                timeout=5, check=False,
             )
-        except subprocess.TimeoutExpired:
-            return None
         except OSError as exc:
             raise ClipError("剪贴板读取命令不可用: %s" % exc)
+        chunks: List[bytes] = []
+        total = 0
+        read_error: Optional[BaseException] = None
+
+        def _read_stream() -> None:
+            nonlocal total, read_error
+            assert proc.stdout is not None
+            try:
+                while True:
+                    chunk = proc.stdout.read(MAX_READ_CHUNK)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        read_error = ClipboardLimitError(
+                            "剪贴板内容超过 %d 字符（读取已中止，约 %d 字节）" % (limit, total))
+                        return
+                    chunks.append(chunk)
+            except OSError as exc:
+                read_error = exc
+
+        reader = threading.Thread(target=_read_stream, daemon=True)
+        reader.start()
+        reader.join(timeout=5.0)
+        try:
+            if reader.is_alive():
+                _kill_process(proc)
+                return None
+            if read_error is not None:
+                _kill_process(proc)
+                raise read_error
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _kill_process(proc)
+            return None
+        finally:
+            if proc.stdout is not None:
+                proc.stdout.close()
         if proc.returncode != 0:
             # 空剪贴板或非文本内容时命令通常返回非 0
             return None
-        return _decode_bytes(proc.stdout)
+        return _decode_bytes(b"".join(chunks))
 
     def write_text(self, text: str) -> None:
+        _check_write_size(text)
         try:
             subprocess.run(
                 self.write_cmd, input=text.encode("utf-8"),
@@ -193,6 +272,8 @@ class WindowsClipboardBackend(ClipboardBackend):
         kernel32.GlobalLock.restype = ctypes.c_void_p
         kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
         kernel32.GlobalUnlock.restype = wintypes.BOOL
+        kernel32.GlobalSize.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalSize.restype = ctypes.c_size_t
         kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
         kernel32.GlobalAlloc.restype = ctypes.c_void_p
         kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
@@ -211,7 +292,9 @@ class WindowsClipboardBackend(ClipboardBackend):
     def sequence(self) -> Optional[int]:
         return int(self._user32.GetClipboardSequenceNumber())
 
-    def read_text(self) -> Optional[str]:
+    def read_text(self, max_chars: Optional[int] = None) -> Optional[str]:
+        limit = resolve_read_limit(max_chars)
+        max_bytes = (limit + 1) * 2 + 64  # UTF-16LE + NUL + GlobalSize 对齐余量
         if not self._open():
             return None
         try:
@@ -220,18 +303,29 @@ class WindowsClipboardBackend(ClipboardBackend):
             handle = self._user32.GetClipboardData(CF_UNICODETEXT)
             if not handle:
                 return None
+            size = int(self._kernel32.GlobalSize(handle))
+            if size > max_bytes:
+                raise ClipboardLimitError(
+                    "剪贴板内容超过 %d 字符（约 %d 字节，上限 %d 字符）"
+                    % (limit, size // 2, limit))
             addr = self._kernel32.GlobalLock(handle)
             if not addr:
                 return None
             try:
-                text: str = ctypes.wstring_at(addr)
+                # 有界读取，绝不无界扫描剪贴板内存
+                count = max(1, min(size // 2, limit + 32)) if size > 0 else limit + 1
+                raw: str = ctypes.wstring_at(addr, count)
             finally:
                 self._kernel32.GlobalUnlock(handle)
-            return text
+            nul = raw.find("\x00")
+            if nul < 0:
+                raise ClipboardLimitError("剪贴板内容超过 %d 字符" % limit)
+            return raw[:nul]
         finally:
             self._user32.CloseClipboard()
 
     def write_text(self, text: str) -> None:
+        _check_write_size(text)
         if not self._open():
             raise ClipError("无法打开剪贴板（可能被其他程序占用）")
         try:
@@ -377,6 +471,7 @@ class ClipStore:
                     text TEXT NOT NULL,
                     preview TEXT NOT NULL DEFAULT '',
                     size INTEGER NOT NULL DEFAULT 0,
+                    lines INTEGER NOT NULL DEFAULT 0,
                     pin INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
@@ -388,6 +483,13 @@ class ClipStore:
                 );
                 """
             )
+            columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(entries)")}
+            if "lines" not in columns:
+                conn.execute("ALTER TABLE entries ADD COLUMN lines INTEGER NOT NULL DEFAULT 0")
+                conn.execute(
+                    "UPDATE entries SET lines = "
+                    "(length(text) - length(replace(text, char(10), ''))) + 1"
+                )
             conn.commit()
         finally:
             conn.close()
@@ -445,13 +547,15 @@ class ClipStore:
     # -- 记录转换 --
     @staticmethod
     def _row_to_item(row: sqlite3.Row, with_text: bool = True) -> Dict[str, Any]:
-        text = str(row["text"])
+        fields = row.keys()
+        text = str(row["text"]) if with_text and "text" in fields else ""
+        lines = int(row["lines"]) if "lines" in fields else count_lines(text)
         item: Dict[str, Any] = {
             "id": int(row["id"]),
             "hash": str(row["hash"]),
             "preview": str(row["preview"]),
             "size": int(row["size"]),
-            "lines": count_lines(text),
+            "lines": lines,
             "pin": bool(row["pin"]),
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
@@ -461,28 +565,39 @@ class ClipStore:
         return item
 
     # -- 写操作 --
+    @staticmethod
+    def _trim_entries(conn: sqlite3.Connection, max_entries: int) -> None:
+        """按条数与总字符数修剪未固定记录（固定项始终保留）。"""
+        conn.execute(
+            "DELETE FROM entries WHERE pin = 0 AND id NOT IN ("
+            "SELECT id FROM entries WHERE pin = 0 "
+            "ORDER BY created_at DESC, id DESC LIMIT ?)",
+            (max_entries,),
+        )
+        row = conn.execute("SELECT COALESCE(SUM(size), 0) AS c FROM entries").fetchone()
+        total_chars = int(row["c"]) if row is not None else 0
+        if total_chars <= MAX_DB_CHARS:
+            return
+        victims = conn.execute(
+            "SELECT id, size FROM entries WHERE pin = 0 ORDER BY created_at ASC, id ASC"
+        ).fetchall()
+        for victim in victims:
+            if total_chars <= MAX_DB_CHARS:
+                break
+            conn.execute("DELETE FROM entries WHERE id = ?", (int(victim["id"]),))
+            total_chars -= int(victim["size"])
+
     def capture_text(self, text: str, now: Optional[float] = None) -> Dict[str, Any]:
         """记录一次剪贴板文本：与上次相同则跳过，已存在则置顶，新内容则插入并修剪。"""
         self._init_db()
         ts = time.time() if now is None else float(now)
-        if text is None or not text.strip():
+        if not text or not text.strip():
             return {"status": "skipped", "reason": "空白内容", "item": None}
         config = self.get_config()
         max_chars = int(config["max_text_chars"])
         max_entries = int(config["max_entries"])
+        # 先分块计算哈希（峰值 ~64KB），超限时在构造预览/入库前直接中止
         digest = hash_text(text)
-        if len(text) > max_chars:
-            conn = self._connect()
-            try:
-                with conn:
-                    self._set_meta(conn, "last_hash", digest)
-            finally:
-                conn.close()
-            return {
-                "status": "skipped",
-                "reason": "内容超过最大长度 %d 字符（实际 %d）" % (max_chars, len(text)),
-                "item": None,
-            }
 
         conn = self._connect()
         try:
@@ -491,7 +606,13 @@ class ClipStore:
                 if last_hash == digest:
                     return {"status": "duplicate", "reason": "与上次内容相同", "item": None}
                 self._set_meta(conn, "last_hash", digest)
-                row = conn.execute("SELECT * FROM entries WHERE hash = ?", (digest,)).fetchone()
+                if len(text) > max_chars:
+                    return {
+                        "status": "skipped",
+                        "reason": "内容超过最大长度 %d 字符（实际 %d）" % (max_chars, len(text)),
+                        "item": None,
+                    }
+                row = conn.execute("SELECT id FROM entries WHERE hash = ?", (digest,)).fetchone()
                 if row is not None:
                     conn.execute(
                         "UPDATE entries SET created_at = ?, updated_at = ? WHERE id = ?",
@@ -501,19 +622,14 @@ class ClipStore:
                     entry_id = int(row["id"])
                 else:
                     cur = conn.execute(
-                        "INSERT INTO entries(hash, text, preview, size, pin, created_at, updated_at) "
-                        "VALUES(?, ?, ?, ?, 0, ?, ?)",
-                        (digest, text, preview_text(text), len(text), ts, ts),
+                        "INSERT INTO entries"
+                        "(hash, text, preview, size, lines, pin, created_at, updated_at) "
+                        "VALUES(?, ?, ?, ?, ?, 0, ?, ?)",
+                        (digest, text, preview_text(text), len(text), count_lines(text), ts, ts),
                     )
                     entry_id = int(cur.lastrowid or 0)
                     status = "added"
-                    # 修剪：固定项之外，仅保留最近 max_entries 条
-                    conn.execute(
-                        "DELETE FROM entries WHERE pin = 0 AND id NOT IN ("
-                        "SELECT id FROM entries WHERE pin = 0 "
-                        "ORDER BY created_at DESC, id DESC LIMIT ?)",
-                        (max_entries,),
-                    )
+                    self._trim_entries(conn, max_entries)
                 new_row = conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
                 item = self._row_to_item(new_row, with_text=True) if new_row is not None else None
                 return {"status": status, "reason": "", "item": item}
@@ -556,8 +672,10 @@ class ClipStore:
             total_row = conn.execute(
                 "SELECT COUNT(*) AS c FROM entries" + clause, params).fetchone()
             total = int(total_row["c"]) if total_row is not None else 0
+            # 只取元数据列，不把大段 text 从 SQLite 读进 Python
             rows = conn.execute(
-                "SELECT * FROM entries" + clause +
+                "SELECT id, hash, preview, size, lines, pin, created_at, updated_at "
+                "FROM entries" + clause +
                 " ORDER BY pin DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
                 params + [limit, offset],
             ).fetchall()
@@ -576,10 +694,13 @@ class ClipStore:
                 )
                 if cur.rowcount == 0:
                     raise ClipError("记录不存在: #%s" % item_id)
-            row = conn.execute("SELECT * FROM entries WHERE id = ?", (int(item_id),)).fetchone()
+            row = conn.execute(
+                "SELECT id, hash, preview, size, lines, pin, created_at, updated_at "
+                "FROM entries WHERE id = ?", (int(item_id),)
+            ).fetchone()
             if row is None:
                 raise ClipError("记录不存在: #%s" % item_id)
-            return self._row_to_item(row, with_text=True)
+            return self._row_to_item(row, with_text=False)
         finally:
             conn.close()
 
@@ -655,9 +776,12 @@ def run_scan_once(
 ) -> Dict[str, Any]:
     """读取一次系统剪贴板并写入历史；返回 scan 结果字典。"""
     store = store or ClipStore()
+    max_chars = int(store.get_config()["max_text_chars"])
     try:
         backend = backend or create_backend()
-        text = backend.read_text()
+        text = backend.read_text(max_chars=max_chars)
+    except ClipboardLimitError as exc:
+        return {"status": "skipped", "reason": str(exc), "item": None}
     except ClipError as exc:
         return {"status": "error", "reason": str(exc), "item": None}
     if text is None:
@@ -724,10 +848,13 @@ def daemon_loop(
                     backend = create_backend()
                 seq = backend.sequence()
                 if seq is None or seq != last_seq:
-                    text = backend.read_text()
+                    text = backend.read_text(max_chars=int(config["max_text_chars"]))
                     last_seq = seq
                     if text is not None:
                         store.capture_text(text)
+            except ClipboardLimitError as exc:
+                sys.stderr.write("[duck-clip] %s %s\n" % (format_time(time.time()), exc))
+                sys.stderr.flush()
             except (ClipError, OSError, subprocess.SubprocessError) as exc:
                 sys.stderr.write("[duck-clip] %s %s\n" % (format_time(time.time()), exc))
                 sys.stderr.flush()

@@ -4,6 +4,7 @@
 直接运行: python tests/python/test_duck_clip.py
 """
 
+import hashlib
 import importlib.util
 import io
 import json
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from typing import Any, Dict, List, Optional
+from unittest import mock
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if PROJECT_ROOT not in sys.path:
@@ -21,9 +23,12 @@ if PROJECT_ROOT not in sys.path:
 
 from duck_utils.server import clip_util  # noqa: E402
 from duck_utils.server.clip_util import (  # noqa: E402
+    MAX_READ_CHUNK,
+    CommandClipboardBackend,
     ClipError,
     ClipStore,
     ClipboardBackend,
+    ClipboardLimitError,
     count_lines,
     hash_text,
     normalize_config,
@@ -46,7 +51,9 @@ class FakeBackend(ClipboardBackend):
         self.written: List[str] = []
         self.seq = 0
 
-    def read_text(self) -> Optional[str]:
+    def read_text(self, max_chars: Optional[int] = None) -> Optional[str]:
+        if max_chars is not None and self.text is not None and len(self.text) > max_chars:
+            raise ClipboardLimitError("模拟剪贴板内容超过 %d 字符" % max_chars)
         return self.text
 
     def write_text(self, text: str) -> None:
@@ -127,9 +134,25 @@ class TestClipHelpers(unittest.TestCase):
         self.assertEqual(bad["max_text_chars"], 1000)
         self.assertEqual(normalize_config("not-a-dict")["interval"], 1.0)
 
-    def test_hash_text_stable(self) -> None:
+    def test_hash_text_stable_and_chunked(self) -> None:
         self.assertEqual(hash_text("abc"), hash_text("abc"))
         self.assertNotEqual(hash_text("abc"), hash_text("abd"))
+        large = ("你好world\n" * (MAX_READ_CHUNK // 5 + 10))
+        self.assertEqual(hash_text(large), hashlib.sha256(large.encode("utf-8")).hexdigest())
+
+    def test_count_lines_matches_normalized(self) -> None:
+        for text in ["", "a", "a\nb\nc", "a\r\nb", "a\rb", "\r\n\r\n", "x" * 10000]:
+            normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+            expected = 0 if not text else normalized.count("\n") + 1
+            self.assertEqual(count_lines(text), expected)
+
+    def test_preview_text_truncates_without_full_scan(self) -> None:
+        self.assertEqual(preview_text("\n" * 10 + "  hello  \nworld"), "hello")
+        self.assertEqual(preview_text("\n" * 10000 + "hello"), "…")
+        preview = preview_text("x" * 100000)
+        self.assertEqual(len(preview), 160)
+        self.assertTrue(preview.endswith("…"))
+        self.assertEqual(preview_text("a\n" + "b" * 100000), "a")
 
 
 class TestClipStore(ClipTestBase):
@@ -169,9 +192,38 @@ class TestClipStore(ClipTestBase):
         self.assertEqual(result["status"], "skipped")
         self.assertIn("超过最大长度", result["reason"])
         # 再次出现同一超长内容时应因 last_hash 相同而跳过（不重复尝试入库）
+        again = self.store.capture_text("a" * 1001, now=11.0)
+        self.assertEqual(again["status"], "duplicate")
         items, total = self.store.list_items()
         self.assertEqual(total, 0)
         self.assertEqual(items, [])
+
+    def test_total_chars_budget_trims_oldest_unpinned(self) -> None:
+        self.store.update_config(max_entries=1000, max_text_chars=1000)
+        with mock.patch.object(clip_util, "MAX_DB_CHARS", 1000):
+            first = self.store.capture_text("a" * 400, now=1.0)["item"]
+            second = self.store.capture_text("b" * 400, now=2.0)["item"]
+            assert first is not None and second is not None
+            self.store.set_pin(int(second["id"]), True)
+            self.store.capture_text("c" * 400, now=3.0)
+            self.assertEqual(self.store.get_item(int(first["id"])), None)
+            self.assertEqual(self.store.stats()["chars"], 800)
+            remain, total = self.store.list_items(limit=100)
+            self.assertEqual(total, 2)
+            self.assertTrue(all(it["pin"] or it["preview"].startswith("c") for it in remain))
+            self.assertNotIn("text", remain[0])
+
+    def test_lines_stored_and_set_pin_returns_metadata_only(self) -> None:
+        added = self.store.capture_text("a\nb\nc", now=1.0)
+        assert added["item"] is not None
+        item_id = int(added["item"]["id"])
+        self.assertEqual(added["item"]["lines"], 3)
+        items, _ = self.store.list_items()
+        self.assertEqual(items[0]["lines"], 3)
+        self.assertNotIn("text", items[0])
+        pinned = self.store.set_pin(item_id, True)
+        self.assertTrue(pinned["pin"])
+        self.assertNotIn("text", pinned)
 
     def test_pin_clear_and_trim(self) -> None:
         self.store.update_config(max_entries=10)
@@ -261,6 +313,50 @@ class TestClipStore(ClipTestBase):
         self.assertEqual(stats["total"], 2)
         self.assertEqual(stats["pinned"], 0)
         self.assertEqual(stats["chars"], 7)
+
+
+class TestClipLimits(ClipTestBase):
+    def test_scan_respects_configured_read_limit(self) -> None:
+        self.store.update_config(max_text_chars=1000)
+        backend = FakeBackend("x" * 1001)
+        result = run_scan_once(store=self.store, backend=backend)
+        self.assertEqual(result["status"], "skipped")
+        self.assertIn("超过", result["reason"])
+        self.assertEqual(self.store.stats()["total"], 0)
+        backend.text = "small"
+        result = run_scan_once(store=self.store, backend=backend)
+        self.assertEqual(result["status"], "added")
+
+    def test_command_backend_streaming_limit(self) -> None:
+        backend = CommandClipboardBackend(
+            "fake-cmd",
+            [sys.executable, "-c", "import sys; sys.stdout.write('a' * 10000)"],
+            [],
+        )
+        with self.assertRaises(ClipboardLimitError):
+            backend.read_text(max_chars=1000)
+        small = CommandClipboardBackend(
+            "fake-cmd-small",
+            [sys.executable, "-c", "import sys; sys.stdout.write('ok')"],
+            [],
+        )
+        self.assertEqual(small.read_text(max_chars=1000), "ok")
+
+    @unittest.skipUnless(sys.platform == "win32", "仅 Windows 剪贴板后端")
+    def test_windows_backend_rejects_oversized_global_size(self) -> None:
+        backend = clip_util.WindowsClipboardBackend.__new__(clip_util.WindowsClipboardBackend)
+        user32 = mock.MagicMock()
+        kernel32 = mock.MagicMock()
+        user32.OpenClipboard.return_value = 1
+        user32.IsClipboardFormatAvailable.return_value = 1
+        user32.GetClipboardData.return_value = 12345
+        kernel32.GlobalSize.return_value = 10 * 1024 * 1024
+        backend._user32 = user32
+        backend._kernel32 = kernel32
+        with self.assertRaises(ClipboardLimitError):
+            backend.read_text(max_chars=1000)
+        kernel32.GlobalLock.assert_not_called()
+        user32.CloseClipboard.assert_called_once()
 
 
 class TestClipCli(ClipTestBase):
@@ -423,6 +519,22 @@ class TestClipWsgi(ClipTestBase):
         self.assertFalse(res["success"])
         res = wsgi_call(self.app, "GET", query="id=999")
         self.assertFalse(res["success"])
+
+    def test_request_body_too_large(self) -> None:
+        raw = json.dumps({"action": "scan", "pad": "x" * (clip_util.MAX_REQUEST_BYTES + 100)}).encode("utf-8")
+        environ: Dict[str, Any] = {
+            "REQUEST_METHOD": "POST",
+            "PATH_INFO": "/api/clip",
+            "QUERY_STRING": "",
+            "CONTENT_LENGTH": str(len(raw)),
+            "CONTENT_TYPE": "application/json",
+            "wsgi.input": io.BytesIO(raw),
+            "REMOTE_ADDR": "127.0.0.1",
+            "REMOTE_PORT": 12345,
+        }
+        status, _, payload = run_wsgi(self.app, environ)
+        self.assertEqual(status, 413)
+        self.assertIn("请求体过大", json.loads(payload.decode("utf-8"))["message"])
 
 
 if __name__ == "__main__":

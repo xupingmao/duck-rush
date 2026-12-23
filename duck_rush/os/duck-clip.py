@@ -21,6 +21,8 @@
   - 历史保存在 ~/.duck-rush/data/duck-clip/history.db（SQLite），
     可用环境变量 DUCK_CLIP_DB 覆盖数据库路径。
   - 超过 max_entries 的旧记录会自动清理，但被 pin 的固定项始终保留。
+  - 内存与存储保护：剪贴板读取在达到 max_text_chars 前即中止，超长内容只跳过不入库；
+    历史库总字符数超过 2000 万时按时间淘汰未固定旧项；Web 接口限制请求体大小。
   - Web 页面与 CLI / 守护进程共用同一份数据，需要以 HTTP 模式运行 duck-server
     （duck-clip web 会自动启动）。
 
@@ -392,7 +394,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg = sub.add_parser("config", help="查看或修改采集配置")
     p_cfg.add_argument("--interval", type=float, default=None, help="扫描间隔秒数（0.2 ~ 3600）")
     p_cfg.add_argument("--max-entries", type=int, default=None, help="最大保留条数（10 ~ 100000）")
-    p_cfg.add_argument("--max-chars", type=int, default=None, help="单条最大字符数")
+    p_cfg.add_argument("--max-chars", type=int, default=None,
+                       help="单条最大字符数（1000 ~ 5000000）")
     p_cfg.add_argument("--json", action="store_true", help="以 JSON 输出")
     p_cfg.set_defaults(func=cmd_config)
 

@@ -22,9 +22,10 @@
 import json
 import sys
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from duck_utils.server.clip_util import (
+    MAX_REQUEST_BYTES,
     ClipError,
     ClipStore,
     create_backend,
@@ -201,7 +202,23 @@ class ClipHandler:
             return fail(str(exc))
 
 
-app = make_app(ClipHandler, "/api/clip")
+_BASE_APP = make_app(ClipHandler, "/api/clip")
+
+
+def app(environ: Dict[str, Any], start_response: Any) -> Iterable[bytes]:
+    """限制 POST 请求体大小，避免超大请求直接读入内存。"""
+    try:
+        length = int(str(environ.get("CONTENT_LENGTH", "0") or "0"))
+    except ValueError:
+        length = 0
+    if length > MAX_REQUEST_BYTES:
+        start_response("413 Payload Too Large", [
+            ("Content-Type", "application/json; charset=utf-8"),
+        ])
+        body = fail("请求体过大（上限 %d 字节）" % MAX_REQUEST_BYTES)
+        return [json.dumps(body, ensure_ascii=False).encode("utf-8")]
+    return _BASE_APP(environ, start_response)
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
