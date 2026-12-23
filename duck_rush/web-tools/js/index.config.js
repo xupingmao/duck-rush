@@ -248,6 +248,13 @@ const menuConfig = [
         description: "查看、搜索、固定与回写剪贴板历史：由 duck-clip 守护进程定时采集系统剪贴板文本，与 CLI 共用 SQLite 历史库。需要以 HTTP 模式启动。"
     },
     {
+        id: "cron",
+        name: "定时任务",
+        icon: "⏱️",
+        url: "pages/cron.html",
+        description: "统一管理定时任务：支持 5 段 cron 与 @every 间隔表达式，创建/编辑/启停/立即执行、查看执行输出，由 duck-cron 守护进程调度。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [

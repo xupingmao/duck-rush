@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>定时任务 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/cron.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="cron-app">
+    <header class="cron-header">
+        <div class="cron-title">
+            <span class="cron-logo">⏱️</span>
+            <div>
+                <h1>定时任务</h1>
+                <p class="cron-subtitle" id="cronStats">加载中…</p>
+            </div>
+        </div>
+        <div class="cron-header-actions">
+            <button class="cron-btn primary" id="btnNewJob" type="button">➕ 新建任务</button>
+            <button class="cron-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+            <button class="cron-btn ghost" id="btnRefresh" type="button" title="刷新">↻ 刷新</button>
+        </div>
+    </header>
+
+    <div class="cron-banner" id="daemonBanner" hidden>
+        <span>调度守护进程未运行，到达时间的任务不会自动触发（仍可手动执行）。</span>
+        <button class="cron-btn small primary" id="btnBannerStart" type="button">▶ 启动调度器</button>
+    </div>
+
+    <main class="cron-main">
+        <section class="cron-card cron-jobs-pane" aria-label="任务列表">
+            <div class="cron-pane-head">
+                <h2>任务列表</h2>
+                <span class="cron-meta" id="jobMeta">-</span>
+            </div>
+            <div class="cron-jobs" id="jobList">
+                <div class="cron-empty">加载中…</div>
+            </div>
+        </section>
+
+        <section class="cron-card cron-runs-pane" aria-label="执行记录">
+            <div class="cron-pane-head">
+                <h2>执行记录</h2>
+                <span class="cron-meta" id="runMeta">-</span>
+            </div>
+            <div class="cron-runs-toolbar">
+                <select class="cron-select" id="selRunJob" aria-label="按任务筛选执行记录">
+                    <option value="">全部任务</option>
+                </select>
+                <button class="cron-btn small danger" id="btnClearRuns" type="button">清空记录</button>
+            </div>
+            <div class="cron-runs" id="runList">
+                <div class="cron-empty">暂无执行记录</div>
+            </div>
+        </section>
+    </main>
+
+    <div class="cron-modal" id="jobModal" hidden>
+        <div class="cron-modal-panel cron-job-modal-panel" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+            <div class="cron-modal-head">
+                <h3 id="formTitle">➕ 新建任务</h3>
+                <button class="cron-btn small" id="btnCloseJobModal" type="button">✕ 关闭</button>
+            </div>
+            <form class="cron-form" id="jobForm" autocomplete="off">
+                <div class="cron-field">
+                    <label for="inputName">任务名称</label>
+                    <input class="cron-input" id="inputName" type="text" maxlength="80" placeholder="可选，默认取命令前 40 字">
+                </div>
+                <div class="cron-field">
+                    <label for="inputTimeout">超时（秒）</label>
+                    <input class="cron-input" id="inputTimeout" type="number" min="1" max="86400" step="1" placeholder="默认 300">
+                </div>
+                <div class="cron-field cron-field-wide">
+                    <label for="inputSchedule">调度表达式</label>
+                    <input class="cron-input" id="inputSchedule" type="text" placeholder="*/5 * * * * 或 @every 10m" required>
+                    <span class="cron-hint" id="scheduleHint">支持 5 段 cron（分 时 日 月 周）或 @every 30s / 5m / 2h</span>
+                </div>
+                <div class="cron-field cron-field-wide">
+                    <label for="inputCommand">执行命令</label>
+                    <input class="cron-input" id="inputCommand" type="text" placeholder="如 echo hello >> hello.log 或 python backup.py" required>
+                </div>
+                <div class="cron-field">
+                    <label for="inputCwd">工作目录</label>
+                    <input class="cron-input" id="inputCwd" type="text" placeholder="默认用户主目录">
+                </div>
+                <label class="cron-check" title="停用后不会被调度器自动触发">
+                    <input type="checkbox" id="inputEnabled" checked> 启用
+                </label>
+                <div class="cron-form-foot">
+                    <button class="cron-btn" id="btnCancelEdit" type="button" hidden>取消编辑</button>
+                    <button class="cron-btn primary" id="btnSubmit" type="submit">保存任务</button>
+                </div>
+            </form>
+            <div class="cron-presets" id="schedulePresets">
+                <span class="cron-presets-label">快捷调度:</span>
+                <button type="button" class="cron-preset" data-schedule="* * * * *">每分钟</button>
+                <button type="button" class="cron-preset" data-schedule="*/5 * * * *">每 5 分钟</button>
+                <button type="button" class="cron-preset" data-schedule="0 * * * *">每小时整点</button>
+                <button type="button" class="cron-preset" data-schedule="0 3 * * *">每天 03:00</button>
+                <button type="button" class="cron-preset" data-schedule="0 9 * * 1">每周一 09:00</button>
+                <button type="button" class="cron-preset" data-schedule="0 0 1 * *">每月 1 日 00:00</button>
+                <button type="button" class="cron-preset" data-schedule="@every 30s">每 30 秒</button>
+                <button type="button" class="cron-preset" data-schedule="@every 1h">每 1 小时</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="cron-modal" id="runModal" hidden>
+        <div class="cron-modal-panel" role="dialog" aria-modal="true" aria-labelledby="runModalTitle">
+            <div class="cron-modal-head">
+                <h3 id="runModalTitle">执行详情</h3>
+                <button class="cron-btn small" id="btnCloseModal" type="button">✕ 关闭</button>
+            </div>
+            <div class="cron-modal-meta" id="runModalMeta"></div>
+            <div class="cron-section-label">stdout</div>
+            <pre class="cron-output" id="runModalStdout"></pre>
+            <div class="cron-section-label">stderr</div>
+            <pre class="cron-output" id="runModalStderr"></pre>
+        </div>
+    </div>
+
+    <div class="cron-toast" id="toast" hidden role="status"></div>
+</div>
+<script src="../js/cgi-api.js"></script>
+<script src="../js/cron.js"></script>
+</body>
+</html>
