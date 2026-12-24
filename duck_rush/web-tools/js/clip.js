@@ -51,6 +51,24 @@
         return String(hash || '').slice(0, 8) || '-';
     }
 
+    /** 内容类型标签。 */
+    function kindLabel(kind) {
+        return { text: '文本', files: '文件', image: '图片' }[kind] || '文本';
+    }
+
+    /** 列表项的大小 / 行数标签。 */
+    function detailBadge(item) {
+        var info = item || {};
+        if (info.kind === 'image') {
+            return (info.width && info.height ? info.width + '×' + info.height + ' · ' : '') +
+                formatBytes(info.blob_size || 0);
+        }
+        if (info.kind === 'files') {
+            return Number(info.lines || 0) + ' 个文件';
+        }
+        return Number(info.lines || 0) + ' 行 · ' + formatCount(info.size) + ' 字符';
+    }
+
     /** 字节数转可读大小。 */
     function formatBytes(value) {
         var num = Number(value || 0);
@@ -72,7 +90,11 @@
             limit: state && state.limit ? state.limit : PAGE_SIZE,
             offset: state && state.offset ? state.offset : 0
         };
-        if (state && state.filter === 'pinned') { query.pinned = '1'; }
+        if (state && state.filter === 'pinned') {
+            query.pinned = '1';
+        } else if (state && ['text', 'files', 'image'].indexOf(state.filter) >= 0) {
+            query.kind = state.filter;
+        }
         if (!query.q) { delete query.q; }
         if (!query.offset) { delete query.offset; }
         return query;
@@ -84,6 +106,8 @@
         formatCount: formatCount,
         shortHash: shortHash,
         formatBytes: formatBytes,
+        kindLabel: kindLabel,
+        detailBadge: detailBadge,
         escapeHtml: escapeHtml,
         buildListQuery: buildListQuery
     };
@@ -104,7 +128,7 @@
         items: [],
         total: 0,
         stats: { total: 0, pinned: 0, chars: 0, db_size: 0 },
-        config: { interval: 1, max_entries: 500, max_text_chars: 200000 },
+        config: { interval: 1, max_entries: 500, max_text_chars: 200000, max_image_bytes: 20 * 1024 * 1024 },
         daemonRunning: false,
         daemonPid: null,
         selectedId: null,
@@ -188,9 +212,9 @@
         var items = state.items || [];
         els.listMeta.textContent = '显示 ' + items.length + ' 条 / 共 ' + formatCount(state.total) + ' 条';
         if (!items.length) {
-            var emptyText = state.query || state.filter === 'pinned'
+            var emptyText = state.query || state.filter !== 'all'
                 ? '没有匹配的剪贴板记录'
-                : '还没有剪贴板历史。启动采集后复制任意文本，等待几秒即可出现在这里。';
+                : '还没有剪贴板历史。启动采集后复制文本、文件或图片，等待几秒即可出现在这里。';
             els.clipList.innerHTML = '<div class="clip-empty">' + escapeHtml(emptyText) + '</div>';
         } else {
             var now = state.serverNow || Date.now() / 1000;
@@ -203,8 +227,9 @@
                         '<span class="clip-item-time" title="' + escapeHtml(formatDateTime(item.created_at)) + '">' +
                             escapeHtml(formatRelative(item.created_at, now)) + '</span>' +
                         '<span class="clip-item-tags">' + pinBadge +
-                            '<span class="clip-badge">' + Number(item.lines || 0) + ' 行 · ' +
-                            formatCount(item.size) + ' 字符</span>' +
+                            '<span class="clip-badge kind-' + escapeHtml(item.kind || 'text') + '">' +
+                            escapeHtml(kindLabel(item.kind)) + '</span>' +
+                            '<span class="clip-badge">' + detailBadge(item) + '</span>' +
                         '</span>' +
                     '</div>' +
                     '<div class="clip-item-preview">' + escapeHtml(item.preview || '（空白内容）') + '</div>' +
@@ -227,18 +252,37 @@
         els.btnCopy.disabled = !hasItem;
         els.btnPin.disabled = !hasItem;
         els.btnDelete.disabled = !hasItem;
+        els.btnSave.hidden = !(hasItem && item.kind === 'image' && item.image_url);
         if (!hasItem) {
             els.detailTitle.textContent = '详情';
             els.detailMeta.textContent = '点击左侧记录查看完整内容';
+            els.detailContent.className = 'clip-content';
             els.detailContent.textContent = '点击左侧「历史记录」查看完整内容。';
             els.btnPin.textContent = '☆ 固定';
             return;
         }
-        els.detailTitle.textContent = '#' + item.id + (item.pin ? ' ★ 已固定' : '');
+        var kind = item.kind || 'text';
+        els.detailTitle.textContent = '#' + item.id + ' · ' + kindLabel(kind) +
+            (item.pin ? ' ★ 已固定' : '');
         els.detailMeta.textContent =
-            formatDateTime(item.created_at) + ' · ' + formatCount(item.size) + ' 字符 · ' +
-            Number(item.lines || 0) + ' 行 · hash ' + shortHash(item.hash);
-        els.detailContent.textContent = item.text || '';
+            formatDateTime(item.created_at) + ' · ' + detailBadge(item) +
+            ' · hash ' + shortHash(item.hash);
+        if (kind === 'image' && item.image_url) {
+            els.detailContent.className = 'clip-content clip-image-view';
+            els.detailContent.innerHTML =
+                '<img src="' + escapeHtml(item.image_url) + '" alt="剪贴板图片">';
+        } else if (kind === 'files') {
+            var paths = [];
+            try { paths = JSON.parse(item.text || '[]'); } catch (e) { paths = []; }
+            els.detailContent.className = 'clip-content clip-files-view';
+            els.detailContent.innerHTML = (Array.isArray(paths) ? paths : []).map(function (p) {
+                return '<div class="clip-file-row" title="' + escapeHtml(p) + '">' +
+                    '<span class="clip-file-icon">📄</span>' + escapeHtml(p) + '</div>';
+            }).join('');
+        } else {
+            els.detailContent.className = 'clip-content';
+            els.detailContent.textContent = item.text || '';
+        }
         els.btnPin.textContent = item.pin ? '★ 取消固定' : '☆ 固定';
     }
 
@@ -364,6 +408,17 @@
             }
         });
 
+        els.btnSave.addEventListener('click', function () {
+            var item = state.selectedItem;
+            if (!item || !item.image_url) { return; }
+            var link = document.createElement('a');
+            link.href = item.image_url;
+            link.download = 'clip-' + item.id + '.png';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+
         els.btnCopy.addEventListener('click', function () {
             var item = state.selectedItem;
             if (!item) { return; }
@@ -455,6 +510,7 @@
             detailMeta: byId('detailMeta'),
             detailContent: byId('detailContent'),
             btnCopy: byId('btnCopy'),
+            btnSave: byId('btnSave'),
             btnPin: byId('btnPin'),
             btnDelete: byId('btnDelete'),
             toast: byId('toast')

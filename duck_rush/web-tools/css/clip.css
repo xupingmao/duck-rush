@@ -119,6 +119,7 @@ body.standalone .standalone-only { display: inline-flex; }
 .clip-btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--clip-accent); }
 .clip-btn.danger { color: var(--clip-danger); }
 .clip-btn.active { border-color: var(--clip-accent); color: var(--clip-accent); }
+.clip-btn[hidden] { display: none; }
 
 .clip-banner {
   display: flex;
@@ -275,6 +276,9 @@ body.standalone .standalone-only { display: inline-flex; }
   white-space: nowrap;
 }
 .clip-badge.pin { background: var(--clip-pin-bg); color: var(--clip-pin-text); }
+.clip-badge.kind-image { background: rgba(34, 211, 238, 0.16); color: var(--clip-accent-2); }
+.clip-badge.kind-files { background: rgba(251, 191, 36, 0.16); color: var(--clip-pin-text); }
+.clip-badge.kind-text { background: rgba(124, 92, 255, 0.14); color: var(--clip-accent); }
 .clip-item-preview {
   font-family: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
   font-size: 12.8px;
@@ -302,6 +306,38 @@ body.standalone .standalone-only { display: inline-flex; }
   word-break: break-word;
   min-height: 180px;
 }
+
+.clip-content.clip-image-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: auto;
+}
+.clip-image-view img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+}
+.clip-content.clip-files-view {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: inherit;
+}
+.clip-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--clip-panel);
+  border: 1px solid var(--clip-border);
+  word-break: break-all;
+}
+.clip-file-icon { flex: none; }
 
 .clip-empty {
   color: var(--clip-dim);

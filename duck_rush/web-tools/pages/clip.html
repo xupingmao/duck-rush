@@ -44,6 +44,9 @@
         </div>
         <div class="clip-filters">
             <button class="clip-chip active" data-filter="all" type="button">全部</button>
+            <button class="clip-chip" data-filter="text" type="button">文本</button>
+            <button class="clip-chip" data-filter="files" type="button">文件</button>
+            <button class="clip-chip" data-filter="image" type="button">图片</button>
             <button class="clip-chip" data-filter="pinned" type="button">★ 已固定</button>
         </div>
         <div class="clip-toolbar-right">
@@ -80,11 +83,12 @@
                 </div>
                 <div class="clip-detail-actions">
                     <button class="clip-btn small primary" id="btnCopy" type="button" disabled>📋 复制</button>
+                    <button class="clip-btn small" id="btnSave" type="button" hidden>💾 保存图片</button>
                     <button class="clip-btn small" id="btnPin" type="button" disabled>☆ 固定</button>
                     <button class="clip-btn small danger" id="btnDelete" type="button" disabled>删除</button>
                 </div>
             </div>
-            <pre class="clip-content" id="detailContent">点击左侧「历史记录」查看完整内容。</pre>
+            <div class="clip-content" id="detailContent">点击左侧「历史记录」查看完整内容。</div>
         </section>
     </main>
 

@@ -4,8 +4,9 @@
 对外 API 路径 ``/api/clip``，通过 ``duck_utils.server.clip_util.ClipStore``
 与 ``duck-clip`` CLI / 采集守护进程共享同一份 SQLite 历史库：
 
-- ``GET ?id=<id>`` 获取单条完整内容；
-- ``GET ?q=&pinned=1&limit=50&offset=0`` 列出历史（默认），同时返回统计、
+- ``GET ?id=<id>`` 获取单条完整内容（文本 / 文件列表 / 图片元数据）；
+- ``GET ?id=<id>&raw=1`` 直接返回图片 PNG 二进制；
+- ``GET ?q=&pinned=1&kind=image&limit=50&offset=0`` 列出历史（默认），同时返回统计、
   配置与守护进程状态：``{items, total, stats, config, daemon_running, daemon_pid, now}``；
 - ``POST`` JSON ``{"action": ...}``：
   - ``scan`` 立即扫描一次系统剪贴板；
@@ -14,7 +15,7 @@
   - ``delete`` + ``id`` 删除单条；
   - ``clear`` + ``keep_pinned`` 清空历史；
   - ``start_daemon`` / ``stop_daemon`` 启停采集守护进程；
-  - ``config`` + ``interval`` / ``max_entries`` / ``max_text_chars`` 修改配置。
+  - ``config`` + ``interval`` / ``max_entries`` / ``max_text_chars`` / ``max_image_bytes`` 修改配置。
 
 仅允许本机访问，响应统一为 ``{success, code, data, message}``。
 """
@@ -106,7 +107,7 @@ class ClipHandler:
             "now": time.time(),
         }
 
-    def do_GET(self, request: Any) -> Dict[str, Any]:
+    def do_GET(self, request: Any) -> Optional[Dict[str, Any]]:
         """列出历史或按 ID 获取单条完整内容。"""
         denied = self._check_client()
         if denied:
@@ -115,9 +116,19 @@ class ClipHandler:
         query = request.query
         try:
             if query.get("id"):
-                item = store.get_item(_to_int(query.get("id"), 0))
+                item_id = _to_int(query.get("id"), 0)
+                item = store.get_item(item_id)
                 if item is None:
                     raise ClipError("记录不存在: #%s" % query.get("id"))
+                if query.get("raw") in ("1", "true", "yes"):
+                    png = store.get_blob(item_id)
+                    if png is None:
+                        raise ClipError("该记录没有图片内容")
+                    self._res.send_response(200)
+                    self._res.send_header("Content-Type", "image/png")
+                    self._res.send_header("Cache-Control", "private, max-age=3600")
+                    self._res.wfile.write(png)
+                    return None
                 return ok({"item": item})
             pinned_raw = query.get("pinned")
             pinned: Optional[bool] = None
@@ -130,6 +141,7 @@ class ClipHandler:
                 pinned=pinned,
                 limit=limit,
                 offset=offset,
+                kind=query.get("kind") or None,
             )
             payload: Dict[str, Any] = {
                 "items": items,
@@ -193,6 +205,7 @@ class ClipHandler:
                     interval=data.get("interval"),
                     max_entries=data.get("max_entries"),
                     max_text_chars=data.get("max_text_chars"),
+                    max_image_bytes=data.get("max_image_bytes"),
                 )
                 payload = {"config": config}
                 payload.update(self._status_payload(store))

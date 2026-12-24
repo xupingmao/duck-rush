@@ -3,8 +3,9 @@
 
 数据存放于 ``~/.duck-rush/data/duck-clip/``（由 ``get_command_data_dir`` 决定）：
 
-- ``history.db``  —— SQLite 历史库（文本去重、固定、搜索、自动修剪）
-- ``config.json`` —— 采集间隔 / 最大条数 / 单条最大字符数
+- ``history.db``  —— SQLite 历史库（文本 / 文件列表 / 图片，去重、固定、搜索、自动修剪）
+- ``blobs/``      —— 图片 PNG 文件（按内容哈希命名，避免撑大 SQLite 库）
+- ``config.json`` —— 采集间隔 / 最大条数 / 单条最大字符数 / 单张最大图片字节数
 - ``daemon.pid`` / ``daemon.log`` —— 守护进程状态与日志
 
 可用环境变量 ``DUCK_CLIP_DB`` 覆盖数据库路径（配置/日志随之落在同目录），方便测试。
@@ -21,6 +22,7 @@
 import hashlib
 import json
 import os
+import struct
 import shutil
 import sqlite3
 import subprocess
@@ -34,6 +36,12 @@ import ctypes
 
 from duck_utils.os_util import get_command_data_dir, is_linux, is_mac, is_windows
 from duck_utils.server import daemon_util
+from duck_utils.server.clip_image_util import (
+    ImageFormatError,
+    dib_to_png,
+    png_info,
+    png_to_dib,
+)
 
 CLIP_COMMAND: str = "duck-clip"
 CLIP_DB_ENV: str = "DUCK_CLIP_DB"
@@ -50,14 +58,28 @@ DEFAULT_MAX_CHARS: int = 200000
 MIN_MAX_CHARS: int = 1000
 MAX_MAX_CHARS: int = 5000000
 HARD_MAX_CHARS: int = MAX_MAX_CHARS
+DEFAULT_MAX_IMAGE_BYTES: int = 20 * 1024 * 1024
+MIN_MAX_IMAGE_BYTES: int = 64 * 1024
+MAX_MAX_IMAGE_BYTES: int = 50 * 1024 * 1024
 MAX_DB_CHARS: int = 20000000
+MAX_DB_BYTES: int = 100 * 1024 * 1024
 MAX_REQUEST_BYTES: int = 64 * 1024
 MAX_READ_CHUNK: int = 65536
 PREVIEW_CHARS: int = 160
 PREVIEW_SCAN_CHARS: int = 4096
 MAX_LIST_LIMIT: int = 200
+BLOB_DIR: str = "blobs"
 
+KIND_TEXT: str = "text"
+KIND_FILES: str = "files"
+KIND_IMAGE: str = "image"
+
+CF_TEXT: int = 1
+CF_BITMAP: int = 2
+CF_DIB: int = 8
 CF_UNICODETEXT: int = 13
+CF_HDROP: int = 15
+CF_DIBV5: int = 17
 GMEM_MOVEABLE: int = 0x0002
 
 
@@ -69,6 +91,75 @@ class ClipboardLimitError(ClipError):
     """剪贴板内容超过大小上限，读取已中止。"""
 
 
+class ClipboardContent:
+    """一次剪贴板快照：文本、文件列表或图片（PNG）。"""
+
+    def __init__(
+        self,
+        kind: str = KIND_TEXT,
+        text: str = "",
+        png: Optional[bytes] = None,
+        width: int = 0,
+        height: int = 0,
+        raw_bytes: int = 0,
+        limit: int = 0,
+    ) -> None:
+        self.kind = kind
+        self.text = text
+        self.png = png
+        self.width = width
+        self.height = height
+        self.raw_bytes = raw_bytes
+        self.limit = limit
+
+
+def text_content(text: str, limit: int = 0) -> ClipboardContent:
+    return ClipboardContent(kind=KIND_TEXT, text=text, limit=limit)
+
+
+def files_content(paths: List[str], raw_bytes: int = 0, limit: int = 0) -> ClipboardContent:
+    return ClipboardContent(
+        kind=KIND_FILES,
+        text=json.dumps(paths, ensure_ascii=False),
+        raw_bytes=raw_bytes,
+        limit=limit,
+    )
+
+
+def image_content(png: bytes, width: int = 0, height: int = 0,
+                  limit: int = 0) -> ClipboardContent:
+    if not width or not height:
+        width, height = png_info(png)
+    return ClipboardContent(
+        kind=KIND_IMAGE, png=png, width=width, height=height,
+        raw_bytes=len(png), limit=limit,
+    )
+
+
+def files_preview(paths: List[str], limit: int = PREVIEW_CHARS) -> str:
+    if not paths:
+        return "（空文件列表）"
+    first = os.path.basename(paths[0].rstrip("\\/")) or paths[0]
+    if len(paths) == 1:
+        return "📁 " + preview_text(first, limit - 2)
+    return "📁 %s 等 %d 个文件" % (first, len(paths))
+
+
+def image_preview(width: int, height: int, size: int) -> str:
+    if width and height:
+        return "🖼 图片 %d×%d · %s" % (width, height, format_bytes(size))
+    return "🖼 图片 · %s" % format_bytes(size)
+
+
+def format_bytes(size: int) -> str:
+    value = float(size)
+    if value < 1024:
+        return "%d B" % size
+    if value < 1024 * 1024:
+        return "%.1f KB" % (value / 1024)
+    return "%.2f MB" % (value / 1024 / 1024)
+
+
 def resolve_read_limit(max_chars: Optional[int]) -> int:
     """把外部传入的字符上限夹到允许范围，作为读取阶段的硬预算。"""
     try:
@@ -78,9 +169,23 @@ def resolve_read_limit(max_chars: Optional[int]) -> int:
     return max(MIN_MAX_CHARS, min(value, HARD_MAX_CHARS))
 
 
+def resolve_image_limit(max_image_bytes: Optional[int]) -> int:
+    """把外部传入的图片字节上限夹到允许范围。"""
+    try:
+        value = int(max_image_bytes) if max_image_bytes is not None else DEFAULT_MAX_IMAGE_BYTES
+    except (TypeError, ValueError):
+        value = DEFAULT_MAX_IMAGE_BYTES
+    return max(MIN_MAX_IMAGE_BYTES, min(value, MAX_MAX_IMAGE_BYTES))
+
+
 def _check_write_size(text: str) -> None:
     if len(text) > HARD_MAX_CHARS:
         raise ClipError("内容超过 %d 字符上限，无法写回剪贴板" % HARD_MAX_CHARS)
+
+
+def _check_image_write_size(png: bytes) -> None:
+    if len(png) > MAX_MAX_IMAGE_BYTES:
+        raise ClipError("图片超过 %s，无法写回剪贴板" % format_bytes(MAX_MAX_IMAGE_BYTES))
 
 
 def _kill_process(proc: "subprocess.Popen[bytes]") -> None:
@@ -163,8 +268,25 @@ class ClipboardBackend:
         """读取文本；超过 max_chars 时抛 ClipboardLimitError，避免撑爆内存。"""
         raise NotImplementedError
 
+    def read_content(
+        self,
+        max_chars: Optional[int] = None,
+        max_image_bytes: Optional[int] = None,
+    ) -> ClipboardContent:
+        """读取剪贴板快照；默认只支持文本，子类可扩展文件与图片。"""
+        text = self.read_text(max_chars=max_chars)
+        if text is None:
+            return ClipboardContent(kind="empty")
+        return text_content(text, limit=resolve_read_limit(max_chars))
+
     def write_text(self, text: str) -> None:
         raise NotImplementedError
+
+    def write_files(self, paths: List[str]) -> None:
+        raise ClipError("当前剪贴板后端不支持写回文件列表")
+
+    def write_image(self, png: bytes) -> None:
+        raise ClipError("当前剪贴板后端不支持写回图片")
 
     def sequence(self) -> Optional[int]:
         """返回剪贴板变更序号（可用时用于跳过无变化的轮询）；不支持返回 None。"""
@@ -268,6 +390,10 @@ class WindowsClipboardBackend(ClipboardBackend):
         user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
         user32.SetClipboardData.restype = ctypes.c_void_p
         user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
+        user32.EnumClipboardFormats.argtypes = [wintypes.UINT]
+        user32.EnumClipboardFormats.restype = wintypes.UINT
+        user32.GetClipboardFormatNameW.argtypes = [wintypes.UINT, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClipboardFormatNameW.restype = ctypes.c_int
         kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
         kernel32.GlobalLock.restype = ctypes.c_void_p
         kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
@@ -292,46 +418,158 @@ class WindowsClipboardBackend(ClipboardBackend):
     def sequence(self) -> Optional[int]:
         return int(self._user32.GetClipboardSequenceNumber())
 
+    def _global_bytes(self, handle: Any, max_bytes: int, label: str) -> bytes:
+        size = int(self._kernel32.GlobalSize(handle))
+        if size > max_bytes:
+            raise ClipboardLimitError("%s超过 %s（实际 %s）"
+                                      % (label, format_bytes(max_bytes), format_bytes(size)))
+        addr = self._kernel32.GlobalLock(handle)
+        if not addr:
+            return b""
+        try:
+            return ctypes.string_at(addr, size)
+        finally:
+            self._kernel32.GlobalUnlock(handle)
+
+    def _find_png_format(self) -> Optional[int]:
+        fmt = 0
+        for _ in range(1024):
+            fmt = int(self._user32.EnumClipboardFormats(fmt))
+            if not fmt:
+                return None
+            buf = ctypes.create_unicode_buffer(128)
+            if self._user32.GetClipboardFormatNameW(fmt, buf, 128) and buf.value.lower() in (
+                "png", "image/png"
+            ):
+                return fmt
+        return None
+
+    def _read_text_locked(self, limit: int) -> Optional[str]:
+        """剪贴板已打开状态下的有界文本读取。"""
+        max_bytes = (limit + 1) * 2 + 64  # UTF-16LE + NUL + GlobalSize 对齐余量
+        if not self._user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+            return None
+        handle = self._user32.GetClipboardData(CF_UNICODETEXT)
+        if not handle:
+            return None
+        size = int(self._kernel32.GlobalSize(handle))
+        if size > max_bytes:
+            raise ClipboardLimitError(
+                "剪贴板内容超过 %d 字符（约 %d 字节，上限 %d 字符）"
+                % (limit, size // 2, limit))
+        addr = self._kernel32.GlobalLock(handle)
+        if not addr:
+            return None
+        try:
+            # 有界读取，绝不无界扫描剪贴板内存
+            count = max(1, min(size // 2, limit + 32)) if size > 0 else limit + 1
+            raw: str = ctypes.wstring_at(addr, count)
+        finally:
+            self._kernel32.GlobalUnlock(handle)
+        nul = raw.find("\x00")
+        if nul < 0:
+            raise ClipboardLimitError("剪贴板内容超过 %d 字符" % limit)
+        return raw[:nul]
+
+    def _read_files_locked(self, limit: int) -> ClipboardContent:
+        handle = self._user32.GetClipboardData(CF_HDROP)
+        if not handle:
+            return ClipboardContent(kind="empty")
+        size = int(self._kernel32.GlobalSize(handle))
+        if size < 20:
+            return ClipboardContent(kind="empty")
+        max_bytes = (limit + 1) * 2 + 64
+        if size > max_bytes:
+            raise ClipboardLimitError("文件列表超过 %d 字符（约 %s）"
+                                      % (limit, format_bytes(size)))
+        addr = self._kernel32.GlobalLock(handle)
+        if not addr:
+            return ClipboardContent(kind="empty")
+        try:
+            offset = struct.unpack("<I", ctypes.string_at(addr, 4))[0]
+            if offset < 20 or offset >= size:
+                return ClipboardContent(kind="empty")
+            count = max(1, min((size - offset) // 2, limit + 1))
+            raw: str = ctypes.wstring_at(addr + offset, count)
+        finally:
+            self._kernel32.GlobalUnlock(handle)
+        paths: List[str] = []
+        total_chars = 0
+        pos = 0
+        while pos < len(raw):
+            nul = raw.find("\x00", pos)
+            if nul < 0:
+                raise ClipboardLimitError("文件列表超过 %d 字符" % limit)
+            part = raw[pos:nul]
+            if not part:
+                break
+            paths.append(part)
+            total_chars += len(part)
+            if total_chars > limit:
+                raise ClipboardLimitError("文件列表超过 %d 字符" % limit)
+            pos = nul + 1
+        if not paths:
+            return ClipboardContent(kind="empty")
+        return files_content(paths, raw_bytes=size, limit=limit)
+
+    def _read_image_locked(self, fmt: int, max_image_bytes: int,
+                           is_png: bool) -> ClipboardContent:
+        handle = self._user32.GetClipboardData(fmt)
+        if not handle:
+            return ClipboardContent(kind="empty")
+        raw = self._global_bytes(handle, max_image_bytes, "剪贴板图片")
+        if not raw:
+            return ClipboardContent(kind="empty")
+        try:
+            if is_png:
+                width, height = png_info(raw)
+                png = raw
+            else:
+                png, width, height = dib_to_png(raw)
+        except ImageFormatError as exc:
+            raise ClipError("图片格式解析失败: %s" % exc)
+        return image_content(png, width, height, limit=max_image_bytes)
+
     def read_text(self, max_chars: Optional[int] = None) -> Optional[str]:
         limit = resolve_read_limit(max_chars)
-        max_bytes = (limit + 1) * 2 + 64  # UTF-16LE + NUL + GlobalSize 对齐余量
         if not self._open():
             return None
         try:
-            if not self._user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
-                return None
-            handle = self._user32.GetClipboardData(CF_UNICODETEXT)
-            if not handle:
-                return None
-            size = int(self._kernel32.GlobalSize(handle))
-            if size > max_bytes:
-                raise ClipboardLimitError(
-                    "剪贴板内容超过 %d 字符（约 %d 字节，上限 %d 字符）"
-                    % (limit, size // 2, limit))
-            addr = self._kernel32.GlobalLock(handle)
-            if not addr:
-                return None
-            try:
-                # 有界读取，绝不无界扫描剪贴板内存
-                count = max(1, min(size // 2, limit + 32)) if size > 0 else limit + 1
-                raw: str = ctypes.wstring_at(addr, count)
-            finally:
-                self._kernel32.GlobalUnlock(handle)
-            nul = raw.find("\x00")
-            if nul < 0:
-                raise ClipboardLimitError("剪贴板内容超过 %d 字符" % limit)
-            return raw[:nul]
+            return self._read_text_locked(limit)
         finally:
             self._user32.CloseClipboard()
 
-    def write_text(self, text: str) -> None:
-        _check_write_size(text)
+    def read_content(
+        self,
+        max_chars: Optional[int] = None,
+        max_image_bytes: Optional[int] = None,
+    ) -> ClipboardContent:
+        limit = resolve_read_limit(max_chars)
+        img_limit = resolve_image_limit(max_image_bytes)
+        if not self._open():
+            return ClipboardContent(kind="empty")
+        try:
+            if self._user32.IsClipboardFormatAvailable(CF_HDROP):
+                return self._read_files_locked(limit)
+            for fmt in (CF_DIB, CF_DIBV5):
+                if self._user32.IsClipboardFormatAvailable(fmt):
+                    return self._read_image_locked(fmt, img_limit, False)
+            png_fmt = self._find_png_format()
+            if png_fmt:
+                return self._read_image_locked(png_fmt, img_limit, True)
+            text = self._read_text_locked(limit)
+            if text is None:
+                return ClipboardContent(kind="empty")
+            return text_content(text, limit=limit)
+        finally:
+            self._user32.CloseClipboard()
+
+    def _set_clipboard_data(self, fmt: int, data: bytes) -> None:
         if not self._open():
             raise ClipError("无法打开剪贴板（可能被其他程序占用）")
         try:
             if not self._user32.EmptyClipboard():
                 raise ClipError("清空剪贴板失败")
-            data = text.encode("utf-16-le") + b"\x00\x00"
             handle = self._kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
             if not handle:
                 raise ClipError("剪贴板内存分配失败")
@@ -343,11 +581,32 @@ class WindowsClipboardBackend(ClipboardBackend):
                 ctypes.memmove(addr, data, len(data))
             finally:
                 self._kernel32.GlobalUnlock(handle)
-            if not self._user32.SetClipboardData(CF_UNICODETEXT, handle):
+            if not self._user32.SetClipboardData(fmt, handle):
                 self._kernel32.GlobalFree(handle)
                 raise ClipError("写入剪贴板失败")
         finally:
             self._user32.CloseClipboard()
+
+    def write_text(self, text: str) -> None:
+        _check_write_size(text)
+        self._set_clipboard_data(CF_UNICODETEXT, text.encode("utf-16-le") + b"\x00\x00")
+
+    def write_files(self, paths: List[str]) -> None:
+        if not paths:
+            raise ClipError("文件列表为空")
+        _check_write_size("\n".join(paths))
+        # DROPFILES: pFiles=20, pt=(0,0), fNC=0, fWide=1
+        header = struct.pack("<IiiII", 20, 0, 0, 0, 1)
+        payload = ("\x00".join(paths) + "\x00\x00").encode("utf-16-le")
+        self._set_clipboard_data(CF_HDROP, header + payload)
+
+    def write_image(self, png: bytes) -> None:
+        _check_image_write_size(png)
+        try:
+            dib = png_to_dib(png)
+        except ImageFormatError as exc:
+            raise ClipError("图片转换失败: %s" % exc)
+        self._set_clipboard_data(CF_DIB, dib)
 
 
 def create_backend() -> ClipboardBackend:
@@ -409,6 +668,7 @@ def default_config() -> Dict[str, Any]:
         "interval": DEFAULT_INTERVAL,
         "max_entries": DEFAULT_MAX_ENTRIES,
         "max_text_chars": DEFAULT_MAX_CHARS,
+        "max_image_bytes": DEFAULT_MAX_IMAGE_BYTES,
     }
 
 
@@ -432,6 +692,8 @@ def normalize_config(raw: Any) -> Dict[str, Any]:
                                   float(DEFAULT_MAX_ENTRIES))),
         "max_text_chars": int(_clamp(data.get("max_text_chars"), MIN_MAX_CHARS, MAX_MAX_CHARS,
                                      float(DEFAULT_MAX_CHARS))),
+        "max_image_bytes": int(_clamp(data.get("max_image_bytes"), MIN_MAX_IMAGE_BYTES,
+                                      MAX_MAX_IMAGE_BYTES, float(DEFAULT_MAX_IMAGE_BYTES))),
     }
 
 
@@ -472,6 +734,11 @@ class ClipStore:
                     preview TEXT NOT NULL DEFAULT '',
                     size INTEGER NOT NULL DEFAULT 0,
                     lines INTEGER NOT NULL DEFAULT 0,
+                    kind TEXT NOT NULL DEFAULT 'text',
+                    blob_name TEXT,
+                    blob_size INTEGER NOT NULL DEFAULT 0,
+                    width INTEGER NOT NULL DEFAULT 0,
+                    height INTEGER NOT NULL DEFAULT 0,
                     pin INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
@@ -490,6 +757,16 @@ class ClipStore:
                     "UPDATE entries SET lines = "
                     "(length(text) - length(replace(text, char(10), ''))) + 1"
                 )
+            migrations = {
+                "kind": "ALTER TABLE entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
+                "blob_name": "ALTER TABLE entries ADD COLUMN blob_name TEXT",
+                "blob_size": "ALTER TABLE entries ADD COLUMN blob_size INTEGER NOT NULL DEFAULT 0",
+                "width": "ALTER TABLE entries ADD COLUMN width INTEGER NOT NULL DEFAULT 0",
+                "height": "ALTER TABLE entries ADD COLUMN height INTEGER NOT NULL DEFAULT 0",
+            }
+            for name, sql in migrations.items():
+                if name not in columns:
+                    conn.execute(sql)
             conn.commit()
         finally:
             conn.close()
@@ -523,7 +800,7 @@ class ClipStore:
         for key, value in changes.items():
             if value is None:
                 continue
-            if key not in ("interval", "max_entries", "max_text_chars"):
+            if key not in ("interval", "max_entries", "max_text_chars", "max_image_bytes"):
                 raise ClipError("未知配置项: %s" % key)
             config[key] = value
         merged = normalize_config(config)
@@ -544,61 +821,153 @@ class ClipStore:
             raise
         return merged
 
+    # -- 图片文件 --
+    @property
+    def blob_dir(self) -> str:
+        return os.path.join(os.path.dirname(self.db_path), BLOB_DIR)
+
+    def _blob_path(self, blob_name: str) -> str:
+        if not blob_name or os.path.basename(blob_name) != blob_name:
+            raise ClipError("非法的图片文件名")
+        return os.path.join(self.blob_dir, blob_name)
+
+    def _save_blob(self, digest: str, png: bytes) -> str:
+        blob_name = digest + ".png"
+        target = self._blob_path(blob_name)
+        if os.path.isfile(target):
+            return blob_name
+        os.makedirs(self.blob_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".clip-blob-", suffix=".tmp", dir=self.blob_dir)
+        try:
+            with os.fdopen(fd, "wb") as fp:
+                fp.write(png)
+            os.replace(tmp_path, target)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
+        return blob_name
+
+    def _delete_blob(self, blob_name: Optional[str]) -> None:
+        if not blob_name:
+            return
+        try:
+            os.unlink(self._blob_path(blob_name))
+        except (ClipError, OSError):
+            pass
+
+    def get_blob(self, item_id: int) -> Optional[bytes]:
+        """读取某条图片历史的 PNG 字节。"""
+        self._init_db()
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT blob_name FROM entries WHERE id = ?",
+                               (int(item_id),)).fetchone()
+            blob_name = str(row["blob_name"]) if row is not None and row["blob_name"] else ""
+        finally:
+            conn.close()
+        if not blob_name:
+            return None
+        try:
+            with open(self._blob_path(blob_name), "rb") as fp:
+                return fp.read()
+        except (ClipError, OSError):
+            return None
+
     # -- 记录转换 --
     @staticmethod
     def _row_to_item(row: sqlite3.Row, with_text: bool = True) -> Dict[str, Any]:
         fields = row.keys()
         text = str(row["text"]) if with_text and "text" in fields else ""
         lines = int(row["lines"]) if "lines" in fields else count_lines(text)
+        kind = str(row["kind"]) if "kind" in fields else KIND_TEXT
+        blob_name = str(row["blob_name"]) if "blob_name" in fields and row["blob_name"] else ""
+        has_blob = bool(blob_name)
+        item_id = int(row["id"])
         item: Dict[str, Any] = {
-            "id": int(row["id"]),
+            "id": item_id,
             "hash": str(row["hash"]),
+            "kind": kind,
             "preview": str(row["preview"]),
             "size": int(row["size"]),
             "lines": lines,
             "pin": bool(row["pin"]),
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
+            "blob_size": int(row["blob_size"]) if "blob_size" in fields else 0,
+            "width": int(row["width"]) if "width" in fields else 0,
+            "height": int(row["height"]) if "height" in fields else 0,
+            "has_blob": has_blob,
         }
+        if has_blob:
+            item["image_url"] = "/api/wsgi/clip.py?id=%d&raw=1" % item_id
         if with_text:
             item["text"] = text
         return item
 
     # -- 写操作 --
     @staticmethod
-    def _trim_entries(conn: sqlite3.Connection, max_entries: int) -> None:
-        """按条数与总字符数修剪未固定记录（固定项始终保留）。"""
+    def _trim_entries(conn: sqlite3.Connection, max_entries: int,
+                      max_image_bytes: int) -> List[str]:
+        """按条数 / 总字符 / 图片总字节修剪未固定记录；返回需删除的blob文件名。"""
         conn.execute(
             "DELETE FROM entries WHERE pin = 0 AND id NOT IN ("
             "SELECT id FROM entries WHERE pin = 0 "
             "ORDER BY created_at DESC, id DESC LIMIT ?)",
             (max_entries,),
         )
-        row = conn.execute("SELECT COALESCE(SUM(size), 0) AS c FROM entries").fetchone()
-        total_chars = int(row["c"]) if row is not None else 0
-        if total_chars <= MAX_DB_CHARS:
-            return
+        row = conn.execute(
+            "SELECT COALESCE(SUM(size), 0) AS chars, "
+            "COALESCE(SUM(blob_size), 0) AS bytes FROM entries").fetchone()
+        total_chars = int(row["chars"]) if row is not None else 0
+        total_bytes = int(row["bytes"]) if row is not None else 0
+        if total_chars <= MAX_DB_CHARS and total_bytes <= MAX_DB_BYTES:
+            return []
         victims = conn.execute(
-            "SELECT id, size FROM entries WHERE pin = 0 ORDER BY created_at ASC, id ASC"
+            "SELECT id, size, blob_size, blob_name FROM entries WHERE pin = 0 "
+            "ORDER BY created_at ASC, id ASC"
         ).fetchall()
+        removed_blobs: List[str] = []
         for victim in victims:
-            if total_chars <= MAX_DB_CHARS:
+            if total_chars <= MAX_DB_CHARS and total_bytes <= MAX_DB_BYTES:
                 break
             conn.execute("DELETE FROM entries WHERE id = ?", (int(victim["id"]),))
             total_chars -= int(victim["size"])
+            total_bytes -= int(victim["blob_size"])
+            if victim["blob_name"]:
+                removed_blobs.append(str(victim["blob_name"]))
+        return removed_blobs
 
-    def capture_text(self, text: str, now: Optional[float] = None) -> Dict[str, Any]:
-        """记录一次剪贴板文本：与上次相同则跳过，已存在则置顶，新内容则插入并修剪。"""
+    @staticmethod
+    def _content_digest(content: ClipboardContent) -> str:
+        if content.kind == KIND_TEXT:
+            return hash_text(content.text)
+        prefix = (content.kind + "\x00").encode("utf-8")
+        if content.kind == KIND_FILES:
+            return hashlib.sha256(prefix + content.text.encode("utf-8")).hexdigest()
+        assert content.png is not None
+        return hashlib.sha256(prefix + content.png).hexdigest()
+
+    def capture_content(self, content: ClipboardContent,
+                        now: Optional[float] = None) -> Dict[str, Any]:
+        """记录一次剪贴板快照（文本 / 文件列表 / 图片）。"""
         self._init_db()
         ts = time.time() if now is None else float(now)
-        if not text or not text.strip():
-            return {"status": "skipped", "reason": "空白内容", "item": None}
+        if content.kind == "empty":
+            return {"status": "skipped", "reason": "剪贴板为空或非文本内容", "item": None}
+        if content.kind not in (KIND_TEXT, KIND_FILES, KIND_IMAGE):
+            return {"status": "skipped", "reason": "不支持的剪贴板内容类型", "item": None}
         config = self.get_config()
         max_chars = int(config["max_text_chars"])
+        max_image_bytes = int(config["max_image_bytes"])
         max_entries = int(config["max_entries"])
-        # 先分块计算哈希（峰值 ~64KB），超限时在构造预览/入库前直接中止
-        digest = hash_text(text)
+        if content.kind == KIND_TEXT and (not content.text or not content.text.strip()):
+            return {"status": "skipped", "reason": "空白内容", "item": None}
+        digest = self._content_digest(content)
 
+        removed_blobs: List[str] = []
         conn = self._connect()
         try:
             with conn:
@@ -606,12 +975,26 @@ class ClipStore:
                 if last_hash == digest:
                     return {"status": "duplicate", "reason": "与上次内容相同", "item": None}
                 self._set_meta(conn, "last_hash", digest)
-                if len(text) > max_chars:
+                if content.kind in (KIND_TEXT, KIND_FILES) and len(content.text) > max_chars:
                     return {
                         "status": "skipped",
-                        "reason": "内容超过最大长度 %d 字符（实际 %d）" % (max_chars, len(text)),
+                        "reason": "内容超过最大长度 %d 字符（实际 %d）" % (max_chars, len(content.text)),
                         "item": None,
                     }
+                if content.kind == KIND_IMAGE:
+                    if content.png is None or len(content.png) > max_image_bytes:
+                        return {
+                            "status": "skipped",
+                            "reason": "图片超过最大大小 %s（实际 %s）"
+                                      % (format_bytes(max_image_bytes),
+                                         format_bytes(content.raw_bytes or len(content.png or b""))),
+                            "item": None,
+                        }
+                    blob_name = self._save_blob(digest, content.png)
+                    blob_size = len(content.png)
+                else:
+                    blob_name = ""
+                    blob_size = 0
                 row = conn.execute("SELECT id FROM entries WHERE hash = ?", (digest,)).fetchone()
                 if row is not None:
                     conn.execute(
@@ -621,20 +1004,56 @@ class ClipStore:
                     status = "bumped"
                     entry_id = int(row["id"])
                 else:
+                    if content.kind == KIND_TEXT:
+                        entry_text = content.text
+                        preview = preview_text(content.text)
+                        size = len(content.text)
+                        lines = count_lines(content.text)
+                        width = height = 0
+                    elif content.kind == KIND_FILES:
+                        try:
+                            paths = json.loads(content.text)
+                        except ValueError:
+                            paths = []
+                        if not isinstance(paths, list) or not paths:
+                            return {"status": "skipped", "reason": "文件列表为空", "item": None}
+                        entry_text = content.text
+                        preview = files_preview([str(p) for p in paths])
+                        size = len(content.text)
+                        lines = len(paths)
+                        width = height = 0
+                    else:
+                        entry_text = ""
+                        preview = image_preview(content.width, content.height, blob_size)
+                        size = 0
+                        lines = 0
+                        width, height = content.width, content.height
                     cur = conn.execute(
                         "INSERT INTO entries"
-                        "(hash, text, preview, size, lines, pin, created_at, updated_at) "
-                        "VALUES(?, ?, ?, ?, ?, 0, ?, ?)",
-                        (digest, text, preview_text(text), len(text), count_lines(text), ts, ts),
+                        "(hash, text, preview, size, lines, kind, blob_name, blob_size, "
+                        "width, height, pin, created_at, updated_at) "
+                        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+                        (digest, entry_text, preview, size, lines, content.kind,
+                         blob_name or None, blob_size, width, height, ts, ts),
                     )
                     entry_id = int(cur.lastrowid or 0)
                     status = "added"
-                    self._trim_entries(conn, max_entries)
-                new_row = conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
+                    removed_blobs = self._trim_entries(conn, max_entries, max_image_bytes)
+                new_row = conn.execute(
+                    "SELECT id, hash, kind, preview, size, lines, blob_name, blob_size, "
+                    "width, height, pin, created_at, updated_at, text "
+                    "FROM entries WHERE id = ?", (entry_id,)
+                ).fetchone()
                 item = self._row_to_item(new_row, with_text=True) if new_row is not None else None
                 return {"status": status, "reason": "", "item": item}
         finally:
             conn.close()
+            for blob_name in removed_blobs:
+                self._delete_blob(blob_name)
+
+    def capture_text(self, text: str, now: Optional[float] = None) -> Dict[str, Any]:
+        """记录一次剪贴板文本：与上次相同则跳过，已存在则置顶，新内容则插入并修剪。"""
+        return self.capture_content(text_content(text), now=now)
 
     def get_item(self, item_id: int) -> Optional[Dict[str, Any]]:
         self._init_db()
@@ -651,6 +1070,7 @@ class ClipStore:
         pinned: Optional[bool] = None,
         limit: int = 50,
         offset: int = 0,
+        kind: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """分页列出历史（固定项优先，其余按最近时间倒序）。返回 (列表, 总数)。"""
         self._init_db()
@@ -661,11 +1081,14 @@ class ClipStore:
         keyword = (query or "").strip()
         if keyword:
             escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            where.append("text LIKE ? ESCAPE '\\'")
-            params.append("%" + escaped + "%")
+            where.append("(text LIKE ? ESCAPE '\\' OR preview LIKE ? ESCAPE '\\')")
+            params.extend(["%" + escaped + "%", "%" + escaped + "%"])
         if pinned is not None:
             where.append("pin = ?")
             params.append(1 if pinned else 0)
+        if kind in (KIND_TEXT, KIND_FILES, KIND_IMAGE):
+            where.append("kind = ?")
+            params.append(kind)
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         conn = self._connect()
         try:
@@ -674,7 +1097,8 @@ class ClipStore:
             total = int(total_row["c"]) if total_row is not None else 0
             # 只取元数据列，不把大段 text 从 SQLite 读进 Python
             rows = conn.execute(
-                "SELECT id, hash, preview, size, lines, pin, created_at, updated_at "
+                "SELECT id, hash, kind, preview, size, lines, blob_name, blob_size, "
+                "width, height, pin, created_at, updated_at "
                 "FROM entries" + clause +
                 " ORDER BY pin DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
                 params + [limit, offset],
@@ -695,7 +1119,8 @@ class ClipStore:
                 if cur.rowcount == 0:
                     raise ClipError("记录不存在: #%s" % item_id)
             row = conn.execute(
-                "SELECT id, hash, preview, size, lines, pin, created_at, updated_at "
+                "SELECT id, hash, kind, preview, size, lines, blob_name, blob_size, "
+                "width, height, pin, created_at, updated_at "
                 "FROM entries WHERE id = ?", (int(item_id),)
             ).fetchone()
             if row is None:
@@ -707,32 +1132,54 @@ class ClipStore:
     def delete(self, item_id: int) -> bool:
         self._init_db()
         conn = self._connect()
+        blob_name = ""
         try:
             with conn:
+                row = conn.execute("SELECT blob_name FROM entries WHERE id = ?",
+                                   (int(item_id),)).fetchone()
                 cur = conn.execute("DELETE FROM entries WHERE id = ?", (int(item_id),))
+                if row is not None and row["blob_name"]:
+                    blob_name = str(row["blob_name"])
                 return cur.rowcount > 0
         finally:
             conn.close()
+            self._delete_blob(blob_name)
 
     def clear(self, keep_pinned: bool = False) -> int:
         self._init_db()
         conn = self._connect()
+        blob_names: List[str] = []
         try:
             with conn:
-                if keep_pinned:
-                    cur = conn.execute("DELETE FROM entries WHERE pin = 0")
-                else:
-                    cur = conn.execute("DELETE FROM entries")
+                clause = " WHERE pin = 0" if keep_pinned else ""
+                rows = conn.execute("SELECT blob_name FROM entries" + clause).fetchall()
+                blob_names = [str(r["blob_name"]) for r in rows if r["blob_name"]]
+                cur = conn.execute("DELETE FROM entries" + clause)
                 return cur.rowcount
         finally:
             conn.close()
+            for name in blob_names:
+                self._delete_blob(name)
 
     def copy_item(self, item_id: int, backend: ClipboardBackend) -> Dict[str, Any]:
         """把历史记录写回系统剪贴板并置顶（同时更新 last_hash 避免被再次采集）。"""
         item = self.get_item(item_id)
         if item is None:
             raise ClipError("记录不存在: #%s" % item_id)
-        backend.write_text(str(item["text"]))
+        kind = str(item["kind"])
+        if kind == KIND_IMAGE:
+            png = self.get_blob(item_id)
+            if png is None:
+                raise ClipError("图片文件已丢失，无法复制")
+            backend.write_image(png)
+        elif kind == KIND_FILES:
+            try:
+                paths = json.loads(str(item["text"]))
+            except ValueError:
+                paths = []
+            backend.write_files([str(p) for p in paths] if isinstance(paths, list) else [])
+        else:
+            backend.write_text(str(item["text"]))
         now = time.time()
         conn = self._connect()
         try:
@@ -747,13 +1194,18 @@ class ClipStore:
         return item
 
     def stats(self) -> Dict[str, Any]:
-        """统计信息：总数、固定数、占用字节等。"""
+        """统计信息：总数、固定数、占用字节、各类型数量等。"""
         self._init_db()
         conn = self._connect()
         try:
             row = conn.execute(
                 "SELECT COUNT(*) AS total, COALESCE(SUM(pin), 0) AS pinned, "
-                "COALESCE(SUM(size), 0) AS chars FROM entries").fetchone()
+                "COALESCE(SUM(size), 0) AS chars, "
+                "COALESCE(SUM(blob_size), 0) AS blob_bytes, "
+                "COALESCE(SUM(CASE WHEN kind = 'text' THEN 1 ELSE 0 END), 0) AS texts, "
+                "COALESCE(SUM(CASE WHEN kind = 'files' THEN 1 ELSE 0 END), 0) AS files, "
+                "COALESCE(SUM(CASE WHEN kind = 'image' THEN 1 ELSE 0 END), 0) AS images "
+                "FROM entries").fetchone()
             total = int(row["total"]) if row is not None else 0
             pinned = int(row["pinned"]) if row is not None else 0
             chars = int(row["chars"]) if row is not None else 0
@@ -761,6 +1213,12 @@ class ClipStore:
                 "total": total,
                 "pinned": pinned,
                 "chars": chars,
+                "blob_bytes": int(row["blob_bytes"]) if row is not None else 0,
+                "kinds": {
+                    KIND_TEXT: int(row["texts"]) if row is not None else 0,
+                    KIND_FILES: int(row["files"]) if row is not None else 0,
+                    KIND_IMAGE: int(row["images"]) if row is not None else 0,
+                },
                 "db_size": os.path.getsize(self.db_path) if os.path.isfile(self.db_path) else 0,
             }
         finally:
@@ -776,17 +1234,17 @@ def run_scan_once(
 ) -> Dict[str, Any]:
     """读取一次系统剪贴板并写入历史；返回 scan 结果字典。"""
     store = store or ClipStore()
-    max_chars = int(store.get_config()["max_text_chars"])
+    config = store.get_config()
+    max_chars = int(config["max_text_chars"])
+    max_image_bytes = int(config["max_image_bytes"])
     try:
         backend = backend or create_backend()
-        text = backend.read_text(max_chars=max_chars)
+        content = backend.read_content(max_chars=max_chars, max_image_bytes=max_image_bytes)
     except ClipboardLimitError as exc:
         return {"status": "skipped", "reason": str(exc), "item": None}
     except ClipError as exc:
         return {"status": "error", "reason": str(exc), "item": None}
-    if text is None:
-        return {"status": "skipped", "reason": "剪贴板为空或非文本内容", "item": None}
-    return store.capture_text(text)
+    return store.capture_content(content)
 
 
 def daemon_running(db_path: Optional[str] = None) -> bool:
@@ -848,10 +1306,13 @@ def daemon_loop(
                     backend = create_backend()
                 seq = backend.sequence()
                 if seq is None or seq != last_seq:
-                    text = backend.read_text(max_chars=int(config["max_text_chars"]))
+                    content = backend.read_content(
+                        max_chars=int(config["max_text_chars"]),
+                        max_image_bytes=int(config["max_image_bytes"]),
+                    )
                     last_seq = seq
-                    if text is not None:
-                        store.capture_text(text)
+                    if content.kind != "empty":
+                        store.capture_content(content)
             except ClipboardLimitError as exc:
                 sys.stderr.write("[duck-clip] %s %s\n" % (format_time(time.time()), exc))
                 sys.stderr.flush()

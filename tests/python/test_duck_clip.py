@@ -4,12 +4,14 @@
 直接运行: python tests/python/test_duck_clip.py
 """
 
+import ctypes
 import hashlib
 import importlib.util
 import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -22,7 +24,16 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from duck_utils.server import clip_util  # noqa: E402
+from duck_utils.server.clip_image_util import (  # noqa: E402
+    ImageFormatError,
+    dib_to_png,
+    encode_png,
+    png_info,
+    png_to_dib,
+)
 from duck_utils.server.clip_util import (  # noqa: E402
+    CF_DIB,
+    CF_HDROP,
     MAX_READ_CHUNK,
     CommandClipboardBackend,
     ClipError,
@@ -30,7 +41,9 @@ from duck_utils.server.clip_util import (  # noqa: E402
     ClipboardBackend,
     ClipboardLimitError,
     count_lines,
+    files_content,
     hash_text,
+    image_content,
     normalize_config,
     preview_text,
     run_scan_once,
@@ -49,6 +62,8 @@ class FakeBackend(ClipboardBackend):
     def __init__(self, text: Optional[str] = None) -> None:
         self.text: Optional[str] = text
         self.written: List[str] = []
+        self.written_files: List[str] = []
+        self.written_image: Optional[bytes] = None
         self.seq = 0
 
     def read_text(self, max_chars: Optional[int] = None) -> Optional[str]:
@@ -63,6 +78,33 @@ class FakeBackend(ClipboardBackend):
 
     def sequence(self) -> Optional[int]:
         return self.seq
+
+    def write_files(self, paths: List[str]) -> None:
+        self.written_files = paths
+        self.seq += 1
+
+    def write_image(self, png: bytes) -> None:
+        self.written_image = png
+        self.seq += 1
+
+
+def make_test_png(width: int = 6, height: int = 4, seed: int = 0) -> bytes:
+    rows = bytes((x * 20 + y * 7 + seed) % 256 for y in range(height)
+                 for x in range(width * 3))
+    return encode_png(width, height, rows)
+
+
+def make_test_dib(width: int = 3, height: int = 2) -> bytes:
+    header = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, 0, 0, 0, 0, 0)
+    stride = ((width * 24 + 31) // 32) * 4
+    rows = []
+    for y in range(height):
+        row = bytearray()
+        for x in range(width):
+            row += bytes([10 + x, 20 + y, 30])
+        row += b"\x00" * (stride - len(row))
+        rows.append(bytes(row))
+    return header + b"".join(reversed(rows))
 
 
 def load_wsgi_app() -> Any:
@@ -153,6 +195,20 @@ class TestClipHelpers(unittest.TestCase):
         self.assertEqual(len(preview), 160)
         self.assertTrue(preview.endswith("…"))
         self.assertEqual(preview_text("a\n" + "b" * 100000), "a")
+
+    def test_dib_png_roundtrip(self) -> None:
+        dib = make_test_dib(3, 2)
+        png, width, height = dib_to_png(dib)
+        self.assertEqual((width, height), (3, 2))
+        self.assertEqual(png_info(png), (3, 2))
+        dib2 = png_to_dib(png)
+        self.assertEqual(len(dib2), 40 + 3 * 2 * 4)
+        self.assertEqual(list(dib2[40:44]), [10, 21, 30, 0])
+        self.assertEqual(list(dib2[-4:]), [12, 20, 30, 0])
+        with self.assertRaises(ImageFormatError):
+            dib_to_png(b"short")
+        with self.assertRaises(ImageFormatError):
+            png_info(b"not-a-png")
 
 
 class TestClipStore(ClipTestBase):
@@ -315,6 +371,75 @@ class TestClipStore(ClipTestBase):
         self.assertEqual(stats["chars"], 7)
 
 
+class TestClipMedia(ClipTestBase):
+    def test_capture_files_dedupe_search_and_copy(self) -> None:
+        paths = ["C:\\work\\report.txt", "D:\\pictures\\截图.png"]
+        first = self.store.capture_content(files_content(paths), now=10.0)
+        self.assertEqual(first["status"], "added")
+        item = first["item"]
+        assert item is not None
+        self.assertEqual(item["kind"], "files")
+        self.assertEqual(item["lines"], 2)
+        self.assertIn("report.txt", item["preview"])
+        self.assertEqual(self.store.capture_content(files_content(paths), now=11.0)["status"],
+                         "duplicate")
+        self.assertEqual(self.store.capture_content(files_content(["C:\\other.md"]), now=12.0)
+                         ["status"], "added")
+        bumped = self.store.capture_content(files_content(paths), now=20.0)
+        self.assertEqual(bumped["status"], "bumped")
+        files_items, total = self.store.list_items(kind="files")
+        self.assertEqual(total, 2)
+        self.assertEqual(len(files_items), 2)
+        found, found_total = self.store.list_items(query="截图")
+        self.assertEqual(found_total, 1)
+        backend = FakeBackend("other")
+        self.store.copy_item(int(item["id"]), backend)
+        self.assertEqual(backend.written_files, paths)
+
+    def test_capture_image_blob_and_copy(self) -> None:
+        png = make_test_png(6, 4)
+        first = self.store.capture_content(image_content(png, 6, 4), now=10.0)
+        self.assertEqual(first["status"], "added")
+        item = first["item"]
+        assert item is not None
+        self.assertEqual(item["kind"], "image")
+        self.assertEqual((item["width"], item["height"]), (6, 4))
+        self.assertEqual(item["blob_size"], len(png))
+        self.assertTrue(item["has_blob"])
+        self.assertIn("id=%d&raw=1" % int(item["id"]), item["image_url"])
+        self.assertEqual(self.store.get_blob(int(item["id"])), png)
+        self.assertEqual(self.store.capture_content(image_content(png), now=11.0)["status"],
+                         "duplicate")
+        items, total = self.store.list_items(kind="image")
+        self.assertEqual(total, 1)
+        self.assertNotIn("text", items[0])
+        self.assertNotIn("blob", items[0])
+        backend = FakeBackend("other")
+        self.store.copy_item(int(item["id"]), backend)
+        self.assertEqual(backend.written_image, png)
+        stats = self.store.stats()
+        self.assertEqual(stats["kinds"]["image"], 1)
+        self.assertEqual(stats["blob_bytes"], len(png))
+        self.assertTrue(self.store.delete(int(item["id"])))
+        self.assertIsNone(self.store.get_blob(int(item["id"])))
+        self.assertEqual(os.listdir(self.store.blob_dir), [])
+
+    def test_image_size_limit_and_trim_blobs(self) -> None:
+        self.store.update_config(max_image_bytes=64 * 1024)
+        big = encode_png(200, 200, os.urandom(200 * 200 * 3))
+        skipped = self.store.capture_content(image_content(big, 200, 200), now=1.0)
+        self.assertEqual(skipped["status"], "skipped")
+        self.assertIn("图片超过", skipped["reason"])
+        self.assertEqual(self.store.stats()["total"], 0)
+        small1 = make_test_png(8, 8, seed=1)
+        small2 = make_test_png(8, 8, seed=2)
+        with mock.patch.object(clip_util, "MAX_DB_BYTES", 40):
+            self.store.capture_content(image_content(small1, 8, 8), now=2.0)
+            self.store.capture_content(image_content(small2, 8, 8), now=3.0)
+        self.assertEqual(self.store.stats()["total"], 0)
+        self.assertEqual(os.listdir(self.store.blob_dir), [])
+
+
 class TestClipLimits(ClipTestBase):
     def test_scan_respects_configured_read_limit(self) -> None:
         self.store.update_config(max_text_chars=1000)
@@ -357,6 +482,54 @@ class TestClipLimits(ClipTestBase):
             backend.read_text(max_chars=1000)
         kernel32.GlobalLock.assert_not_called()
         user32.CloseClipboard.assert_called_once()
+
+    @staticmethod
+    def _mock_windows_backend(available: int, payload: bytes) -> Any:
+        backend = clip_util.WindowsClipboardBackend.__new__(clip_util.WindowsClipboardBackend)
+        user32 = mock.MagicMock()
+        kernel32 = mock.MagicMock()
+        buffer = ctypes.create_string_buffer(max(len(payload), 256 * 1024))
+        ctypes.memmove(buffer, payload, len(payload))
+        user32.OpenClipboard.return_value = 1
+        user32.IsClipboardFormatAvailable.side_effect = lambda fmt: 1 if fmt == available else 0
+        user32.GetClipboardData.return_value = 4242
+        user32.SetClipboardData.return_value = 4242
+        kernel32.GlobalSize.return_value = len(payload)
+        kernel32.GlobalLock.return_value = ctypes.addressof(buffer)
+        kernel32.GlobalUnlock.return_value = 1
+        kernel32.GlobalAlloc.return_value = 4242
+        backend._user32 = user32
+        backend._kernel32 = kernel32
+        return backend
+
+    @unittest.skipUnless(sys.platform == "win32", "仅 Windows 剪贴板后端")
+    def test_windows_backend_read_files_and_dib(self) -> None:
+        paths = ["C:\\a.txt", "D:\\b.png"]
+        header = struct.pack("<IiiII", 20, 0, 0, 0, 1)
+        payload = header + ("\x00".join(paths) + "\x00\x00").encode("utf-16-le")
+        backend = self._mock_windows_backend(CF_HDROP, payload)
+        content = backend.read_content(max_chars=1000)
+        self.assertEqual(content.kind, "files")
+        self.assertEqual(json.loads(content.text), paths)
+
+        dib = make_test_dib(3, 2)
+        backend = self._mock_windows_backend(CF_DIB, dib)
+        content = backend.read_content(max_chars=1000, max_image_bytes=1024 * 1024)
+        self.assertEqual(content.kind, "image")
+        self.assertEqual((content.width, content.height), (3, 2))
+        self.assertEqual(png_info(content.png or b""), (3, 2))
+
+    @unittest.skipUnless(sys.platform == "win32", "仅 Windows 剪贴板后端")
+    def test_windows_backend_write_files_and_image(self) -> None:
+        backend = self._mock_windows_backend(CF_HDROP, b"")
+        backend.write_files(["C:\\a.txt"])
+        fmt, handle = backend._user32.SetClipboardData.call_args[0]
+        self.assertEqual(fmt, CF_HDROP)
+        self.assertEqual(handle, 4242)
+        png = make_test_png(3, 2)
+        backend.write_image(png)
+        fmt, _ = backend._user32.SetClipboardData.call_args[0]
+        self.assertEqual(fmt, CF_DIB)
 
 
 class TestClipCli(ClipTestBase):
@@ -456,6 +629,39 @@ class TestClipCli(ClipTestBase):
         self.assertEqual(status.returncode, 0)
         self.assertIn("剪贴板后端", status.stdout.decode("utf-8"))
 
+    def test_cli_files_and_image(self) -> None:
+        store = ClipStore(self.db_path)
+        png = make_test_png(6, 4)
+        files_item = store.capture_content(files_content(["C:\\a.txt", "D:\\b.png"]))["item"]
+        image_item = store.capture_content(image_content(png, 6, 4))["item"]
+        assert files_item is not None and image_item is not None
+        files_id, image_id = int(files_item["id"]), int(image_item["id"])
+
+        listed = self.cli("list")
+        self.assertEqual(listed.returncode, 0)
+        out = listed.stdout.decode("utf-8")
+        self.assertIn("文件", out)
+        self.assertIn("图片", out)
+
+        shown_files = self.cli("show", str(files_id))
+        self.assertEqual(shown_files.returncode, 0)
+        self.assertEqual(shown_files.stdout.decode("utf-8").replace("\r\n", "\n"),
+                         "C:\\a.txt\nD:\\b.png\n")
+        shown_image = self.cli("show", str(image_id))
+        self.assertEqual(shown_image.returncode, 0)
+        self.assertIn("6×4", shown_image.stdout.decode("utf-8"))
+
+        out_png = os.path.join(self.tmp, "export.png")
+        exported = self.cli("show", str(image_id), "-o", out_png)
+        self.assertEqual(exported.returncode, 0, exported.stderr.decode("utf-8", "replace"))
+        with open(out_png, "rb") as fp:
+            self.assertEqual(fp.read(), png)
+
+        status = self.cli("status", "--json")
+        self.assertEqual(status.returncode, 0)
+        status_data = json.loads(status.stdout.decode("utf-8"))
+        self.assertEqual(status_data["stats"]["kinds"], {"text": 0, "files": 1, "image": 1})
+
 
 class TestClipWsgi(ClipTestBase):
     def setUp(self) -> None:
@@ -535,6 +741,32 @@ class TestClipWsgi(ClipTestBase):
         status, _, payload = run_wsgi(self.app, environ)
         self.assertEqual(status, 413)
         self.assertIn("请求体过大", json.loads(payload.decode("utf-8"))["message"])
+
+    def test_raw_image_and_kind_filter(self) -> None:
+        png = make_test_png(6, 4)
+        added = self.store.capture_content(image_content(png, 6, 4))
+        assert added["item"] is not None
+        item_id = int(added["item"]["id"])
+        self.store.capture_text("plain text")
+        environ: Dict[str, Any] = {
+            "REQUEST_METHOD": "GET",
+            "PATH_INFO": "/api/clip",
+            "QUERY_STRING": "id=%d&raw=1" % item_id,
+            "CONTENT_LENGTH": "0",
+            "wsgi.input": io.BytesIO(b""),
+            "REMOTE_ADDR": "127.0.0.1",
+            "REMOTE_PORT": 12345,
+        }
+        status, headers, payload = run_wsgi(self.app, environ)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertEqual(payload, png)
+        res = wsgi_call(self.app, "GET", query="kind=image")
+        self.assertTrue(res["success"])
+        self.assertEqual(res["data"]["total"], 1)
+        self.assertEqual(res["data"]["items"][0]["kind"], "image")
+        res = wsgi_call(self.app, "GET", query="id=%d&raw=1" % (item_id + 1))
+        self.assertFalse(res["success"])
 
 
 if __name__ == "__main__":

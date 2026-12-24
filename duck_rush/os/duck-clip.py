@@ -4,7 +4,7 @@
 
 用法:
   duck-clip list [-n N] [-q 关键词] [--pinned] [--json]
-  duck-clip show <id> [--json]                 查看某条完整内容
+  duck-clip show <id> [--json] [-o 路径]       查看某条完整内容（图片可导出 PNG）
   duck-clip copy <id>                         把某条历史写回剪贴板
   duck-clip pin <id> / unpin <id>             固定 / 取消固定（固定项不会被自动清理）
   duck-clip remove <id> [<id> ...]            删除记录
@@ -12,12 +12,14 @@
   duck-clip scan [--json]                     立即扫描一次剪贴板
   duck-clip start | stop | status             后台采集守护进程 启动 / 停止 / 状态
   duck-clip daemon [--once]                   前台运行采集循环（内部命令）
-  duck-clip config [--interval 秒] [--max-entries N] [--max-chars N] [--json]
+  duck-clip config [--interval 秒] [--max-entries N] [--max-chars N] [--max-image-mb MB] [--json]
   duck-clip web [--port PORT] [--no-browser]  打开 Web 交互页面（复用 duck-server）
 
 说明:
-  - 守护进程按 config.interval（默认 1 秒）轮询系统剪贴板，只记录文本内容，
+  - 守护进程按 config.interval（默认 1 秒）轮询系统剪贴板，记录文本、文件列表
+    与图片（Windows 原生后端支持 CF_HDROP / CF_DIB / PNG）；
     与上一条相同的内容自动跳过，已存在的内容会置顶而不是重复入库。
+  - 图片以 PNG 存于数据目录 blobs/，不塞进 SQLite 主库；Web 页面可直接预览缩略图。
   - 历史保存在 ~/.duck-rush/data/duck-clip/history.db（SQLite），
     可用环境变量 DUCK_CLIP_DB 覆盖数据库路径。
   - 超过 max_entries 的旧记录会自动清理，但被 pin 的固定项始终保留。
@@ -52,6 +54,7 @@ from duck_utils.server.clip_util import (
     daemon_loop,
     daemon_pid,
     daemon_running,
+    format_bytes,
     format_time,
     get_daemon_log_path,
     resolve_clip_db_path,
@@ -94,7 +97,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
         status = result.get("status")
         item = result.get("item")
         if status == "added" and item:
-            print("已新增记录 #%d（%d 字符）" % (int(item["id"]), int(item["size"])))
+            if item.get("kind") == "image":
+                print("已新增图片记录 #%d（%s）" % (int(item["id"]), format_bytes(int(item["blob_size"]))))
+            elif item.get("kind") == "files":
+                print("已新增文件列表 #%d（%d 个文件）" % (int(item["id"]), int(item["lines"])))
+            else:
+                print("已新增记录 #%d（%d 字符）" % (int(item["id"]), int(item["size"])))
         elif status == "bumped" and item:
             print("已置顶记录 #%d" % int(item["id"]))
         elif status == "duplicate":
@@ -120,27 +128,69 @@ def cmd_list(args: argparse.Namespace) -> int:
     if not items:
         print("（暂无剪贴板历史）")
         return 0
-    print("%-6s %-19s %8s %-4s %s" % ("ID", "时间", "字符", "固定", "预览"))
-    print("-" * 78)
+    kind_labels = {"text": "文本", "files": "文件", "image": "图片"}
+    print("%-6s %-19s %9s %-5s %-4s %s" % ("ID", "时间", "大小", "类型", "固定", "预览"))
+    print("-" * 84)
     for item in items:
-        print("%-6s %-19s %8d %-4s %s" % (
+        kind = str(item.get("kind", "text"))
+        amount = (format_bytes(int(item["blob_size"])) if kind == "image"
+                  else "%d" % int(item["size"]))
+        print("%-6s %-19s %9s %-5s %-4s %s" % (
             "#%d" % int(item["id"]),
             format_time(float(item["created_at"])),
-            int(item["size"]),
+            amount,
+            kind_labels.get(kind, kind),
             "★" if item["pin"] else "",
-            _short(str(item["preview"]), 46),
+            _short(str(item["preview"]), 42),
         ))
-    print("-" * 78)
+    print("-" * 84)
     print("共 %d 条（显示 %d 条）" % (total, len(items)))
     return 0
 
 
 def cmd_show(args: argparse.Namespace) -> int:
-    item = ClipStore().get_item(args.id)
+    store = ClipStore()
+    item = store.get_item(args.id)
     if item is None:
         return _error("记录不存在: #%s" % args.id)
+    kind = str(item.get("kind", "text"))
+    if args.output:
+        try:
+            if kind == "image":
+                png = store.get_blob(args.id)
+                if png is None:
+                    return _error("图片文件已丢失: #%s" % args.id)
+                with open(args.output, "wb") as fp:
+                    fp.write(png)
+                print("已保存图片到 %s" % args.output)
+            elif kind == "files":
+                paths = json.loads(str(item["text"]))
+                with open(args.output, "w", encoding="utf-8") as fp:
+                    fp.write("\n".join(str(p) for p in paths) + "\n")
+                print("已保存文件路径列表到 %s" % args.output)
+            else:
+                with open(args.output, "w", encoding="utf-8") as fp:
+                    fp.write(str(item["text"]))
+                print("已保存文本到 %s" % args.output)
+        except OSError as exc:
+            return _error("导出失败: %s" % exc)
+        return 0
     if args.json:
         _print_json(item)
+        return 0
+    if kind == "image":
+        print("图片 #%d：%d×%d，%s" % (
+            int(item["id"]), int(item["width"]), int(item["height"]),
+            format_bytes(int(item["blob_size"]))))
+        print("可用 duck-clip show %d -o out.png 保存；Web 页面可直接预览" % int(item["id"]))
+        return 0
+    if kind == "files":
+        try:
+            paths = json.loads(str(item["text"]))
+        except ValueError:
+            paths = []
+        for path in paths:
+            print(path)
         return 0
     text = str(item["text"])
     sys.stdout.write(text)
@@ -208,10 +258,13 @@ def cmd_clear(args: argparse.Namespace) -> int:
 
 def cmd_config(args: argparse.Namespace) -> int:
     store = ClipStore()
+    max_image_bytes = (int(args.max_image_mb * 1024 * 1024)
+                       if args.max_image_mb is not None else None)
     store.update_config(
         interval=args.interval,
         max_entries=args.max_entries,
         max_text_chars=args.max_chars,
+        max_image_bytes=max_image_bytes,
     )
     config = store.get_config()
     if args.json:
@@ -220,6 +273,7 @@ def cmd_config(args: argparse.Namespace) -> int:
         print("扫描间隔: %gs" % float(config["interval"]))
         print("最大条数: %d" % int(config["max_entries"]))
         print("单条最大字符数: %d" % int(config["max_text_chars"]))
+        print("单张最大图片: %s" % format_bytes(int(config["max_image_bytes"])))
     return 0
 
 
@@ -249,10 +303,15 @@ def cmd_status(args: argparse.Namespace) -> int:
     config = payload["config"]
     print("采集守护进程: %s" % (("运行中 (pid=%s)" % pid) if running else "未运行"))
     print("剪贴板后端: %s%s" % (backend_name or "不可用", (" - " + backend_error) if backend_error else ""))
+    kinds = stats.get("kinds", {})
     print("历史记录: %d 条（固定 %d 条，共 %d 字符）" % (
         int(stats["total"]), int(stats["pinned"]), int(stats["chars"])))
-    print("采集配置: 间隔 %gs，最多 %d 条，单条最多 %d 字符" % (
-        float(config["interval"]), int(config["max_entries"]), int(config["max_text_chars"])))
+    print("内容类型: 文本 %d 条，文件列表 %d 条，图片 %d 条（%s）" % (
+        int(kinds.get("text", 0)), int(kinds.get("files", 0)),
+        int(kinds.get("image", 0)), format_bytes(int(stats.get("blob_bytes", 0)))))
+    print("采集配置: 间隔 %gs，最多 %d 条，单条最多 %d 字符，单张图片最多 %s" % (
+        float(config["interval"]), int(config["max_entries"]),
+        int(config["max_text_chars"]), format_bytes(int(config["max_image_bytes"]))))
     print("数据库: %s" % resolve_clip_db_path())
     return 0
 
@@ -363,6 +422,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_show = sub.add_parser("show", help="查看某条记录的完整内容")
     p_show.add_argument("id", type=int, help="记录 ID")
+    p_show.add_argument("-o", "--output", default=None, help="导出到文件（图片保存为 PNG）")
     p_show.add_argument("--json", action="store_true", help="以 JSON 输出")
     p_show.set_defaults(func=cmd_show)
 
@@ -396,6 +456,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg.add_argument("--max-entries", type=int, default=None, help="最大保留条数（10 ~ 100000）")
     p_cfg.add_argument("--max-chars", type=int, default=None,
                        help="单条最大字符数（1000 ~ 5000000）")
+    p_cfg.add_argument("--max-image-mb", type=float, default=None,
+                       help="单张最大图片 MB（0.06 ~ 50）")
     p_cfg.add_argument("--json", action="store_true", help="以 JSON 输出")
     p_cfg.set_defaults(func=cmd_config)
 

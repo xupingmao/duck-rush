@@ -70,12 +70,29 @@ test('escapeHtml escapes special chars', () => {
     assert.strictEqual(core.escapeHtml(undefined), '');
 });
 
-test('buildListQuery drops empties and maps pinned filter', () => {
+test('buildListQuery drops empties and maps filters', () => {
     assert.deepStrictEqual(core.buildListQuery({ query: '', filter: 'all', limit: 50, offset: 0 }),
         { limit: 50 });
     assert.deepStrictEqual(core.buildListQuery({ query: 'hi', filter: 'pinned', limit: 20, offset: 40 }),
         { q: 'hi', limit: 20, offset: 40, pinned: '1' });
+    assert.deepStrictEqual(core.buildListQuery({ filter: 'image', limit: 50, offset: 0 }),
+        { limit: 50, kind: 'image' });
+    assert.deepStrictEqual(core.buildListQuery({ filter: 'files', limit: 50, offset: 0 }),
+        { limit: 50, kind: 'files' });
     assert.deepStrictEqual(core.buildListQuery(), { limit: 50 });
+});
+
+test('kindLabel and detailBadge describe media entries', () => {
+    assert.strictEqual(core.kindLabel('text'), '文本');
+    assert.strictEqual(core.kindLabel('files'), '文件');
+    assert.strictEqual(core.kindLabel('image'), '图片');
+    assert.strictEqual(core.kindLabel('unknown'), '文本');
+    assert.strictEqual(core.detailBadge({ kind: 'files', lines: 3 }),
+        '3 个文件');
+    assert.strictEqual(core.detailBadge({ kind: 'image', width: 640, height: 480, blob_size: 2048 }),
+        '640×480 · 2.0 KB');
+    assert.strictEqual(core.detailBadge({ kind: 'text', lines: 2, size: 10 }),
+        '2 行 · 10 字符');
 });
 
 console.log('passed ' + passed);
