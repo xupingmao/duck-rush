@@ -34,7 +34,7 @@ import threading
 import subprocess
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple, Type
 from http.server import HTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlparse, unquote
+from urllib.parse import parse_qs, urlparse, unquote
 
 from .cgi_util import APIResponse, Request, parse_cgi_output
 
@@ -277,6 +277,11 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
     )
     # 路径别名：把简洁路径映射到 wsgi 下的脚本（如 /api/run_shell -> run_shell.py）
     SCRIPT_ALIASES: ClassVar[Dict[str, str]] = {}
+    # 进程内直连路由：{path: (handler, method, query, body) -> (status, payload)}
+    # 在 HTTP 服务主线程执行，适用于需要访问主进程单例（如 worker 池）的接口。
+    IN_PROCESS_ROUTES: ClassVar[
+        Dict[str, Callable[[Any, str, Dict[str, str], bytes], Tuple[int, Any]]]
+    ] = {}
 
     def send_error(
         self,
@@ -532,6 +537,20 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path: str = parsed.path.rstrip("/") or "/"
 
+        try:
+            content_length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            content_length = 0
+        body: bytes = self.rfile.read(content_length) if content_length > 0 else b""
+
+        direct = type(self).IN_PROCESS_ROUTES.get(path)
+        if direct is not None:
+            query = {key: values[0] for key, values in
+                     parse_qs(parsed.query, keep_blank_values=True).items() if values}
+            status, payload = direct(self, method, query, body)
+            self.send_json(payload, status)
+            return True
+
         script = self._resolve_script_path(path)
         cgi_module: Optional[str] = None
         if script is not None:
@@ -551,12 +570,6 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
 
         if ServerConfig.debug_log:
             log.debug("CGI path = %s, script = %s, module = %s", path, script, cgi_module)
-
-        try:
-            content_length = int(self.headers.get("Content-Length", 0) or 0)
-        except (TypeError, ValueError):
-            content_length = 0
-        body: bytes = self.rfile.read(content_length) if content_length > 0 else b""
 
         if script is not None:
             status, headers, output = self._invoke_script(

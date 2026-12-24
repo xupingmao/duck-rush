@@ -213,6 +213,13 @@ const menuConfig = [
         description: "三栏 Markdown 编辑器：左侧文件目录，中间编辑/预览，右侧大纲；附件上传到 md 同级 assets 目录。需要以 --http 模式启动工具中心。"
     },
     {
+        id: "calendar",
+        name: "日历",
+        icon: "📅",
+        url: "pages/calendar/calendar.html",
+        description: "月历视图管理日程，支持新增/编辑/删除与 JSON 查看；与 duck-calendar CLI 共享 SQLite 数据。需要以 HTTP 模式启动。"
+    },
+    {
         id: "todo",
         name: "待办清单",
         icon: "✅",
@@ -253,6 +260,13 @@ const menuConfig = [
         icon: "⏱️",
         url: "pages/cron.html",
         description: "统一管理定时任务：支持 5 段 cron 与 @every 间隔表达式，创建/编辑/启停/立即执行、查看执行输出，由 duck-cron 守护进程调度。需要以 HTTP 模式启动。"
+    },
+    {
+        id: "worker-pool",
+        name: "Worker 池",
+        icon: "🧩",
+        url: "pages/pool.html",
+        description: "查看与动态调整 HTTP 服务器的 WSGI worker 池：槽位状态、缓存统计、空闲回收、重启与运行参数配置，与 duck-pool CLI 共用后端。需要以 HTTP 模式启动。"
     },
     {
         id: "settings",

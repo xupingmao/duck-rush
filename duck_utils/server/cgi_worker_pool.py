@@ -41,6 +41,9 @@ _DEFAULT_IDLE_SECONDS = 300.0
 _DEFAULT_MAX_ENTRIES = 32
 _SHUTDOWN = -1
 _STATS = -2
+_CLEAR_CACHE = -3
+_CONFIG = -4
+MAX_WORKERS = 16
 
 
 class CachedScript:
@@ -147,10 +150,30 @@ class ScriptCache:
             "evictions": self.evictions,
         }
 
-    def clear(self) -> None:
+    def drop(self, path: str) -> bool:
+        """丢弃单个脚本的缓存条目，使下次请求重新加载。"""
+        entry = self._entries.pop(path, None)
+        if entry is None:
+            return False
+        self._drop_modules(entry.modules)
+        self.evictions += 1
+        return True
+
+    def clear(self) -> int:
+        """清空全部缓存，返回被移除的条目数。"""
+        count = len(self._entries)
         for entry in self._entries.values():
             self._drop_modules(entry.modules)
         self._entries.clear()
+        return count
+
+
+def _worker_stats(cache: ScriptCache, started_at: float, pid: int) -> Dict[str, Any]:
+    """worker 侧统计快照（供父进程读取）。"""
+    data: Dict[str, Any] = cache.stats()
+    data["pid"] = pid
+    data["uptime"] = max(0.0, time.time() - started_at)
+    return data
 
 
 def _worker_loop(
@@ -168,6 +191,8 @@ def _worker_loop(
         except Exception as exc:  # pragma: no cover - 预热失败不致命
             log.warning("worker 预热失败 %s: %s", module, exc)
 
+    started_at = time.time()
+    pid = os.getpid()
     cache = ScriptCache(max_entries=max_entries)
     while True:
         try:
@@ -177,8 +202,31 @@ def _worker_loop(
         if task[0] == _SHUTDOWN:
             break
         if task[0] == _STATS:
+            payload = _worker_stats(cache, started_at, pid)
             try:
-                conn.send((_STATS, 200, {}, json.dumps(cache.stats()).encode("utf-8"), ""))
+                conn.send((_STATS, 200, {}, json.dumps(payload).encode("utf-8"), ""))
+            except (EOFError, OSError):
+                break
+            continue
+        if task[0] == _CLEAR_CACHE:
+            target = str(task[1] or "")
+            removed = cache.drop(target) if target else cache.clear()
+            payload = _worker_stats(cache, started_at, pid)
+            payload["cleared"] = int(removed)
+            try:
+                conn.send((_CLEAR_CACHE, 200, {}, json.dumps(payload).encode("utf-8"), ""))
+            except (EOFError, OSError):
+                break
+            continue
+        if task[0] == _CONFIG:
+            try:
+                cache.max_entries = max(1, int(task[1]))
+                cache._evict_lru(time.monotonic())
+            except (TypeError, ValueError):  # pragma: no cover - 协议防守
+                pass
+            payload = _worker_stats(cache, started_at, pid)
+            try:
+                conn.send((_CONFIG, 200, {}, json.dumps(payload).encode("utf-8"), ""))
             except (EOFError, OSError):
                 break
             continue
@@ -230,13 +278,17 @@ def _worker_loop(
 
 
 class WorkerSlot:
-    """一个 worker 槽：Pipe + 进程对象 + 忙碌标记 + 最后活动时间。"""
+    """一个 worker 槽：Pipe + 进程对象 + 忙碌标记 + 最后活动时间与累计计数。"""
 
     def __init__(self) -> None:
         self.conn: Any = None
         self.proc: Any = None
         self.busy = False
         self.last_active = time.monotonic()
+        self.pid: Optional[int] = None
+        self.spawned_at: float = 0.0
+        self.requests = 0
+        self.errors = 0
 
     @property
     def alive(self) -> bool:
@@ -271,6 +323,12 @@ class WsgiWorkerPool:
         self._next = 0
         self._lock = threading.Lock()
         self._task_id = 0
+        self._started_at = time.time()
+        self._requests = 0
+        self._errors = 0
+        self._timeouts = 0
+        self._total_duration = 0.0
+        self._last_request_at: Optional[float] = None
         self._spawn_all()
 
     def _spawn_slot(self, slot: WorkerSlot) -> None:
@@ -294,6 +352,8 @@ class WsgiWorkerPool:
         parent_conn.poll(0.1)
         slot.conn = parent_conn
         slot.proc = child
+        slot.pid = child.pid
+        slot.spawned_at = time.time()
         slot.last_active = time.monotonic()
 
     def _spawn_all(self) -> None:
@@ -316,6 +376,8 @@ class WsgiWorkerPool:
                 proc.kill()
                 proc.join(timeout=2)
             slot.proc = None
+        slot.pid = None
+        slot.spawned_at = 0.0
         slot.busy = False
 
     def _reap_idle(self, now: float) -> int:
@@ -358,10 +420,17 @@ class WsgiWorkerPool:
         cwd: str,
     ) -> Tuple[int, Dict[str, str], bytes]:
         """向 worker 提交一次 WSGI 调用，返回 ``(status, headers, body)``。"""
+        started = time.perf_counter()
         with self._lock:
+            self._requests += 1
             self._task_id += 1
             task_id = self._task_id
             index, slot = self._acquire()
+        status = 500
+        headers: Dict[str, str] = {}
+        output = b""
+        error = ""
+        timed_out = False
         try:
             assert slot.conn is not None
             slot.conn.send((task_id, script_path, dict(environ), body, cwd))
@@ -369,59 +438,226 @@ class WsgiWorkerPool:
                 log.error("WSGI worker 超时，重建 worker %d", index)
                 with self._lock:
                     self._kill_slot(slot)
-                return 504, {}, b"WSGI worker timeout"
-            response: WorkerResponse = slot.conn.recv()
-            rid, status, headers, output, error = response
-            if rid != task_id:
-                log.error("WSGI worker 任务 ID 不匹配: %s != %s", rid, task_id)
-                with self._lock:
-                    self._kill_slot(slot)
-                return 500, {}, b"WSGI worker protocol error"
-            if error:
-                log.error("WSGI worker 错误: %s", error)
-                if status == 500 and not output:
-                    return 500, {}, error.encode("utf-8", "replace")
-            return status, headers, output
+                timed_out = True
+                status, headers, output = 504, {}, b"WSGI worker timeout"
+            else:
+                response: WorkerResponse = slot.conn.recv()
+                rid, status, headers, output, error = response
+                if rid != task_id:
+                    log.error("WSGI worker 任务 ID 不匹配: %s != %s", rid, task_id)
+                    with self._lock:
+                        self._kill_slot(slot)
+                    status, headers, output = 500, {}, b"WSGI worker protocol error"
+                    error = "protocol error"
+                elif error:
+                    log.error("WSGI worker 错误: %s", error)
+                    if status == 500 and not output:
+                        output = error.encode("utf-8", "replace")
+                if status >= 500:
+                    error = error or str(status)
         except (EOFError, OSError) as exc:
             log.error("WSGI worker 通信失败，重建 worker %d: %s", index, exc)
             with self._lock:
                 self._kill_slot(slot)
-            return 500, {}, ("WSGI worker error: %s" % exc).encode("utf-8", "replace")
+            status, headers = 500, {}
+            output = ("WSGI worker error: %s" % exc).encode("utf-8", "replace")
+            error = str(exc)
         finally:
             slot.busy = False
             slot.last_active = time.monotonic()
+            with self._lock:
+                slot.requests += 1
+                if error:
+                    slot.errors += 1
+                self._errors += 1 if error else 0
+                self._timeouts += 1 if timed_out else 0
+                self._total_duration += time.perf_counter() - started
+                self._last_request_at = time.time()
+        return status, headers, output
+
+    def _slot_stats(self, index: int, slot: WorkerSlot, now: float) -> Dict[str, Any]:
+        """读取单个 worker 槽的存活、忙碌与缓存统计。"""
+        data: Dict[str, Any] = {
+            "index": index,
+            "pid": slot.pid,
+            "alive": slot.alive,
+            "busy": slot.busy,
+            "responsive": False,
+            "idle_seconds": round(max(0.0, now - slot.last_active), 2),
+            "uptime": round(max(0.0, time.time() - slot.spawned_at), 2)
+            if slot.spawned_at else 0.0,
+            "requests": slot.requests,
+            "errors": slot.errors,
+            "entries": 0,
+            "paths": [],
+            "loads": 0,
+            "reloads": 0,
+            "evictions": 0,
+        }
+        if slot.conn is None or not slot.alive:
+            return data
+        try:
+            with self._lock:
+                slot.conn.send((_STATS, "", {}, b"", ""))
+                if not slot.conn.poll(min(self.timeout, 0.5)):
+                    return data
+                response: WorkerResponse = slot.conn.recv()
+            payload = json.loads(response[3].decode("utf-8"))
+            for key in ("pid", "uptime", "entries", "paths", "loads", "reloads", "evictions"):
+                if key in payload:
+                    data[key] = payload[key]
+            data["uptime"] = round(float(data["uptime"]), 2)
+            data["responsive"] = True
+        except (EOFError, OSError, ValueError, TypeError) as exc:
+            log.warning("读取 worker 统计失败: %s", exc)
+        return data
 
     def stats(self) -> Dict[str, Any]:
-        """汇总各 worker 的脚本缓存统计，并带上进程存活情况。"""
-        result: Dict[str, Any] = {
-            "entries": 0, "paths": [], "loads": 0, "reloads": 0, "evictions": 0,
-            "workers_alive": 0,
+        """汇总池配置、请求指标与各 worker 的脚本缓存统计（兼容旧字段）。"""
+        now = time.monotonic()
+        slots = [self._slot_stats(i, slot, now) for i, slot in enumerate(self._slots)]
+        paths = sorted(str(p) for slot in slots for p in slot["paths"])
+        return {
+            "entries": sum(int(slot["entries"]) for slot in slots),
+            "paths": paths,
+            "loads": sum(int(slot["loads"]) for slot in slots),
+            "reloads": sum(int(slot["reloads"]) for slot in slots),
+            "evictions": sum(int(slot["evictions"]) for slot in slots),
+            "workers_alive": sum(1 for slot in slots if slot["alive"]),
+            "workers": len(self._slots),
+            "workers_busy": sum(1 for slot in slots if slot["busy"]),
+            "requests": self._requests,
+            "errors": self._errors,
+            "timeouts": self._timeouts,
+            "avg_ms": round(self._total_duration / self._requests * 1000, 2)
+            if self._requests else 0.0,
+            "started_at": self._started_at,
+            "uptime": round(max(0.0, time.time() - self._started_at), 2),
+            "last_request_at": self._last_request_at,
+            "idle_seconds": self.idle_seconds,
+            "max_entries": self.max_entries,
+            "timeout": self.timeout,
+            "slots": slots,
         }
-        for slot in self._slots:
-            if slot.alive:
-                result["workers_alive"] += 1
-            if slot.conn is None or not slot.alive:
-                continue
-            try:
-                with self._lock:
-                    slot.conn.send((_STATS, "", {}, ""))
-                    if not slot.conn.poll(self.timeout):
+
+    def restart_worker(self, index: Optional[int] = None) -> List[int]:
+        """终止指定 worker（或全部），下次请求自动重建；返回被重启的槽位号。"""
+        with self._lock:
+            if index is None:
+                targets = list(range(len(self._slots)))
+            else:
+                if not (0 <= index < len(self._slots)):
+                    raise IndexError("worker 序号越界: %s" % index)
+                targets = [index]
+            for i in targets:
+                self._kill_slot(self._slots[i])
+        return targets
+
+    def reap_idle(self, force: bool = False) -> int:
+        """手动触发空闲回收；force=True 时回收所有非忙碌 worker。"""
+        with self._lock:
+            if not force:
+                return self._reap_idle(time.monotonic())
+            reaped = 0
+            for slot in self._slots:
+                if slot.busy or not slot.alive:
+                    continue
+                self._kill_slot(slot)
+                reaped += 1
+            if reaped:
+                log.info("已强制回收 %d 个空闲 worker", reaped)
+            return reaped
+
+    def clear_cache(
+        self,
+        index: Optional[int] = None,
+        path: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """清空 worker 内的脚本 app 缓存（可指定槽位与脚本路径）。"""
+        workers = 0
+        removed = 0
+        with self._lock:
+            if index is None:
+                targets = list(enumerate(self._slots))
+            else:
+                if not (0 <= index < len(self._slots)):
+                    raise IndexError("worker 序号越界: %s" % index)
+                targets = [(index, self._slots[index])]
+            for i, slot in targets:
+                if slot.conn is None or not slot.alive:
+                    continue
+                try:
+                    slot.conn.send((_CLEAR_CACHE, path or "", {}, b"", ""))
+                    if not slot.conn.poll(min(self.timeout, 2.0)):
+                        log.warning("清空 worker %d 缓存超时，重建", i)
+                        self._kill_slot(slot)
                         continue
                     response: WorkerResponse = slot.conn.recv()
-                data = json.loads(response[3].decode("utf-8"))
-                result["entries"] += int(data.get("entries", 0))
-                result["paths"].extend(data.get("paths", []))
-                for key in ("loads", "reloads", "evictions"):
-                    result[key] += int(data.get(key, 0))
-            except (EOFError, OSError, ValueError, TypeError) as exc:
-                log.warning("读取 worker 统计失败: %s", exc)
-        result["paths"] = sorted(result["paths"])
-        return result
+                    data = json.loads(response[3].decode("utf-8"))
+                    removed += int(data.get("cleared", 0))
+                    workers += 1
+                except (EOFError, OSError, ValueError, TypeError) as exc:
+                    log.warning("清空 worker %d 缓存失败: %s", i, exc)
+                    self._kill_slot(slot)
+        return {"workers": workers, "removed": removed}
 
-    def reap_idle(self) -> int:
-        """手动触发空闲回收（供测试与服务钩子使用）。"""
+    def resize(self, workers: int) -> int:
+        """动态调整 worker 槽数量（1..MAX_WORKERS）。"""
+        count = max(1, min(int(workers), MAX_WORKERS))
         with self._lock:
-            return self._reap_idle(time.monotonic())
+            current = len(self._slots)
+            if count > current:
+                for _ in range(count - current):
+                    slot = WorkerSlot()
+                    self._slots.append(slot)
+                    self._spawn_slot(slot)
+            elif count < current:
+                for slot in self._slots[count:]:
+                    self._kill_slot(slot)
+                self._slots = self._slots[:count]
+                self._next = 0
+            return len(self._slots)
+
+    def configure(
+        self,
+        idle_seconds: Optional[float] = None,
+        max_entries: Optional[int] = None,
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """运行时调整空闲回收时长、脚本缓存上限与请求超时。"""
+        with self._lock:
+            if idle_seconds is not None:
+                value = float(idle_seconds)
+                if not (0 <= value <= 86400):
+                    raise ValueError("idle_seconds 需在 0~86400 之间")
+                self.idle_seconds = value
+            if max_entries is not None:
+                entries = int(max_entries)
+                if not (1 <= entries <= 512):
+                    raise ValueError("max_entries 需在 1~512 之间")
+                self.max_entries = entries
+            if timeout is not None:
+                value_t = float(timeout)
+                if not (0 < value_t <= 600):
+                    raise ValueError("timeout 需在 0~600 之间")
+                self.timeout = value_t
+            if max_entries is not None:
+                for i, slot in enumerate(self._slots):
+                    if slot.conn is None or not slot.alive:
+                        continue
+                    try:
+                        slot.conn.send((_CONFIG, str(self.max_entries), {}, b"", ""))
+                        if slot.conn.poll(min(self.timeout, 1.0)):
+                            slot.conn.recv()
+                    except (EOFError, OSError) as exc:
+                        log.warning("同步 worker %d 缓存上限失败: %s", i, exc)
+                        self._kill_slot(slot)
+            return {
+                "workers": len(self._slots),
+                "idle_seconds": self.idle_seconds,
+                "max_entries": self.max_entries,
+                "timeout": self.timeout,
+            }
 
     def shutdown(self) -> None:
         for slot in self._slots:

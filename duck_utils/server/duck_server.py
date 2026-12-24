@@ -111,6 +111,11 @@ DuckRequestHandler.SCRIPT_ALIASES = {"/api/run_shell": "run_shell.py"}
 DuckRequestHandler.COMMAND_CGI_PATH = "/api/run_shell"
 DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.server.command_cgi_util"
 
+# 进程内管理接口：worker 池位于 HTTP 服务主进程，不能在 worker 内调用。
+from . import pool_util  # noqa: E402
+
+WebToolsRequestHandler.IN_PROCESS_ROUTES = {pool_util.API_PATH: pool_util.handle_request}
+
 
 # ── 命令行入口 ────────────────────────────────
 def main() -> int:

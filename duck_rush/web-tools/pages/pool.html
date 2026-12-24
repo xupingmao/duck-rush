@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Worker 池 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/pool.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="pool-app">
+    <header class="pool-header">
+        <div class="pool-title">
+            <span class="pool-logo">🧩</span>
+            <div>
+                <h1>Worker 池</h1>
+                <p class="pool-subtitle" id="poolSubtitle">加载中…</p>
+            </div>
+        </div>
+        <div class="pool-header-actions">
+            <label class="pool-switch" title="每 3 秒自动刷新">
+                <input type="checkbox" id="chkAuto" checked> 自动刷新
+            </label>
+            <button class="pool-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+            <button class="pool-btn ghost" id="btnRefresh" type="button">↻ 刷新</button>
+        </div>
+    </header>
+
+    <div class="pool-banner" id="poolBanner" hidden>
+        <span id="poolBannerText"></span>
+        <button class="pool-btn small primary" id="btnBannerRetry" type="button">重试</button>
+    </div>
+
+    <main class="pool-main">
+        <section class="pool-metrics" id="poolMetrics" aria-label="池指标"></section>
+
+        <section class="pool-card pool-config" aria-label="运行配置">
+            <div class="pool-pane-head">
+                <h2>运行参数</h2>
+                <span class="pool-meta">调整后立即生效</span>
+            </div>
+            <form class="pool-config-form" id="configForm">
+                <label class="pool-field">
+                    <span>Worker 数量</span>
+                    <input class="pool-input" id="inpWorkers" type="number" min="1" max="16" step="1">
+                </label>
+                <label class="pool-field">
+                    <span>空闲回收 (秒)</span>
+                    <input class="pool-input" id="inpIdle" type="number" min="0" max="86400" step="1">
+                </label>
+                <label class="pool-field">
+                    <span>缓存上限 / worker</span>
+                    <input class="pool-input" id="inpMaxEntries" type="number" min="1" max="512" step="1">
+                </label>
+                <label class="pool-field">
+                    <span>请求超时 (秒)</span>
+                    <input class="pool-input" id="inpTimeout" type="number" min="1" max="600" step="1">
+                </label>
+                <button class="pool-btn primary" id="btnSaveConfig" type="submit">应用配置</button>
+            </form>
+        </section>
+
+        <section class="pool-card" aria-label="快捷操作">
+            <div class="pool-pane-head">
+                <h2>快捷操作</h2>
+                <span class="pool-meta">进程终止后由下次请求自动重建</span>
+            </div>
+            <div class="pool-actions">
+                <button class="pool-btn" id="btnReapIdle" type="button">♻ 回收空闲</button>
+                <button class="pool-btn" id="btnReapForce" type="button">🧹 强制释放空闲内存</button>
+                <button class="pool-btn" id="btnClearCache" type="button">🗑 清空全部缓存</button>
+                <button class="pool-btn danger" id="btnRestartAll" type="button">🔄 重启全部 worker</button>
+            </div>
+        </section>
+
+        <section class="pool-card" aria-label="Worker 槽位">
+            <div class="pool-pane-head">
+                <h2>Worker 槽位</h2>
+                <span class="pool-meta" id="slotMeta">-</span>
+            </div>
+            <div class="pool-slots" id="slotList">
+                <div class="pool-empty">加载中…</div>
+            </div>
+        </section>
+    </main>
+
+    <div class="pool-toast" id="toast" hidden role="status"></div>
+</div>
+<script src="../js/cgi-api.js"></script>
+<script src="../js/pool.js"></script>
+</body>
+</html>

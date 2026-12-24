@@ -15,8 +15,11 @@
         return name + '.py';
     }
 
-    /** 构造脚本 CGI 的 URL；query 直接作为查询参数。 */
+    /** 构造脚本 CGI 的 URL；spec.url 可直连进程内路由，query 作为查询参数。 */
     function urlFor(spec) {
+        if (spec.url) {
+            return spec.url;
+        }
         var script = spec.script || scriptNameFor(spec.path);
         var query = spec.query || {};
         var params = new URLSearchParams();
