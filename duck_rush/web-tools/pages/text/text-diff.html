@@ -116,12 +116,12 @@
             cursor: pointer;
         }
 
-        /* 输入区：高度受限，把剩余空间留给结果 */
+        /* 输入区：保证足够编辑空间，同时把剩余空间留给结果 */
         .layout {
             display: flex;
             gap: 12px;
             padding: 12px;
-            height: clamp(150px, 24vh, 280px);
+            height: clamp(240px, 38vh, 480px);
             flex: 0 0 auto;
         }
 
@@ -397,7 +397,7 @@
             }
 
             textarea.form-control {
-                min-height: 160px;
+                min-height: 240px;
             }
 
             .options {
