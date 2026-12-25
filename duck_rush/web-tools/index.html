@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Duck Rush Web 工具中心</title>
     <link rel="stylesheet" href="css/shell.css">
+    <link rel="stylesheet" href="css/command-bar.css">
     <script>
         /* 尽早应用主题，避免加载时闪烁 */
         (function () {
@@ -57,9 +58,19 @@
                 </div>
                 <iframe id="contentFrame" src=""></iframe>
             </div>
+            <div class="command-bar" id="commandBar">
+                <div class="command-suggestions hide" id="commandSuggestions" role="listbox" aria-label="命令建议"></div>
+                <span class="command-prompt" aria-hidden="true">&gt;</span>
+                <input class="command-input" id="commandInput" type="text" autocomplete="off" spellcheck="false"
+                       aria-label="命令输入" aria-autocomplete="list" aria-controls="commandSuggestions"
+                       placeholder="输入命令或页面名快速切换，如 :help、markdown、json、日历（/ 或 Ctrl+K 聚焦）">
+                <span class="command-status" id="commandStatus" role="status" aria-live="polite"></span>
+                <button class="command-help-btn" id="commandHelpBtn" type="button" title="查看命令帮助">?</button>
+            </div>
         </div>
 
     <script src="js/index.config.js"></script>
+    <script src="js/command-bar.js"></script>
     <script src="js/index.js"></script>
     <script src="js/theme.js"></script>
 </body>

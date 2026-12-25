@@ -9,6 +9,15 @@ const pageTabs = document.querySelector('.page-tabs');
 const iframeContainer = document.getElementById('iframeContainer');
 const frameLoading = document.getElementById('frameLoading');
 const frameLoadingText = document.getElementById('frameLoadingText');
+const commandBarRoot = document.getElementById('commandBar');
+const commandInput = document.getElementById('commandInput');
+const commandSuggestions = document.getElementById('commandSuggestions');
+const commandStatus = document.getElementById('commandStatus');
+const commandHelpBtn = document.getElementById('commandHelpBtn');
+
+// 底部命令栏实例与外壳导航栈（iframe 会共享浏览器会话历史，单独维护栈避免 :back 回退到重复项）
+let commandBar = null;
+let navStack = [];
 
 // 当前选中的菜单项和tab
 let currentMenuItem = null;
@@ -52,6 +61,96 @@ function init() {
 
     // 添加窗口大小变化事件监听器
     window.addEventListener('resize', handleResizeEvent);
+
+    // 初始化底部命令栏
+    initCommandBar();
+}
+
+/**
+ * 初始化命令栏：将命令解析结果接入现有导航与历史记录逻辑
+ */
+function initCommandBar() {
+    if (!window.CommandBar || !commandBarRoot || !commandInput || !commandSuggestions) {
+        return;
+    }
+    commandBar = new window.CommandBar.CommandBar({
+        root: commandBarRoot,
+        input: commandInput,
+        list: commandSuggestions,
+        status: commandStatus,
+        helpBtn: commandHelpBtn,
+        menuConfig: menuConfig,
+        onNavigate: function (entry) {
+            navigateToEntry(entry, true);
+        },
+        onOpenUrl: function (url) {
+            navigateFrame(url);
+            pageTitle.textContent = '';
+            if (pageTabs) {
+                pageTabs.innerHTML = '';
+                pageTabs.classList.add('hide');
+            }
+            history.pushState({ url: url, title: '' }, '', `?page=${encodeURIComponent(url)}`);
+            syncNavStack(url, '', null);
+        },
+        onBack: handleCommandBack
+    });
+}
+
+/**
+ * 维护外壳导航栈：回退时截断到目标页，前进时追加
+ */
+function syncNavStack(url, title, entry) {
+    const idx = navStack.findIndex(function (item) { return item.url === url; });
+    if (idx >= 0) {
+        navStack = navStack.slice(0, idx + 1);
+    } else {
+        navStack.push({ url: url, title: title || '', entry: entry || null });
+    }
+}
+
+/**
+ * 处理 :back 命令：回退到上一个由外壳切换的页面
+ */
+function handleCommandBack() {
+    if (navStack.length <= 1) {
+        if (commandBar) {
+            commandBar.setStatus('已经是第一个页面', 'error');
+        }
+        return;
+    }
+    navStack.pop();
+    const prev = navStack[navStack.length - 1];
+    if (prev.entry) {
+        navigateToEntry(prev.entry, false);
+    } else {
+        navigateFrame(prev.url);
+        pageTitle.textContent = '';
+        if (pageTabs) {
+            pageTabs.innerHTML = '';
+            pageTabs.classList.add('hide');
+        }
+    }
+    history.replaceState({ url: prev.url, title: prev.title }, '', `?page=${encodeURIComponent(prev.url)}`);
+    if (commandBar) {
+        commandBar.setStatus('已返回：' + (prev.title || prev.url), 'success');
+    }
+}
+
+/**
+ * 按页面索引项切换页面（含导航高亮、子菜单展开与浏览器历史）
+ * @param {Object} entry - buildPageIndex 生成的页面项
+ * @param {boolean} pushHistory - 是否写入浏览器历史记录
+ */
+function navigateToEntry(entry, pushHistory) {
+    if (!entry || !entry.menuItem) {
+        return;
+    }
+    loadPage(entry.menuItem, entry.tabInfo, pushHistory);
+    const navItem = document.querySelector(entry.navSelector);
+    if (navItem) {
+        updateActiveNavItem(navItem);
+    }
 }
 
 /**
@@ -315,10 +414,11 @@ function addNavEventListeners() {
 }
 
 // 加载默认页面
-function loadInitPage() {
+function loadInitPage(pushHistory) {
     // 获取当前URL参数
     const params = new URLSearchParams(window.location.search);
     const currentUrl = params.get('page');
+    const record = pushHistory !== false;
 
     if (currentUrl) {
         // 找到对应的导航项并激活
@@ -327,7 +427,7 @@ function loadInitPage() {
         // 查找顶级菜单项
         for (const item of menuConfig) {
             if (item.url === currentUrl) {
-                loadPage(item);
+                loadPage(item, undefined, record);
                 const navItem = document.querySelector(`#nav-${item.id}`);
                 if (navItem) {
                     updateActiveNavItem(navItem);
@@ -340,7 +440,7 @@ function loadInitPage() {
             if (item.children) {
                 for (const child of item.children) {
                     if (child.url === currentUrl) {
-                        loadPage(child);
+                        loadPage(child, undefined, record);
                         const navItem = document.querySelector(`#${child.id} a`);
                         if (navItem) {
                             updateActiveNavItem(navItem);
@@ -354,7 +454,7 @@ function loadInitPage() {
                         for (const [index, tab] of child.tabs.entries()) {
                             tab.index = index;
                             if (tab.url === currentUrl) {
-                                loadPage(child, tab);
+                                loadPage(child, tab, record);
                                 const navItem = document.querySelector(`#${child.id} a`);
                                 if (navItem) {
                                     updateActiveNavItem(navItem);
@@ -373,7 +473,7 @@ function loadInitPage() {
                 for (const [index, tab] of item.tabs.entries()) {
                     tab.index = index;
                     if (tab.url === currentUrl) {
-                        loadPage(item, tab);
+                        loadPage(item, tab, record);
                         const navItem = document.querySelector(`#${item.id} a`);
                         if (navItem) {
                             updateActiveNavItem(navItem);
@@ -388,16 +488,16 @@ function loadInitPage() {
 
         if (!found) {
             // 如果没有找到对应的导航项，加载默认页面
-            loadPage(menuConfig[0]);
+            loadPage(menuConfig[0], undefined, record);
         }
     } else {
         // 如果没有指定页面，加载默认页面
-        loadPage(menuConfig[0]);
+        loadPage(menuConfig[0], undefined, record);
     }
 }
 
 // 加载页面
-function loadPage(menuItem, tabInfo) {
+function loadPage(menuItem, tabInfo, pushHistory) {
     // 保存当前菜单项
     currentMenuItem = menuItem;
     currentTabIndex = 0;
@@ -439,8 +539,13 @@ function loadPage(menuItem, tabInfo) {
         navigateFrame(url);
     }
 
-    // 更新浏览器历史记录
-    history.pushState({ url, title, menuItemId: menuItem?.id, tabIndex: currentTabIndex }, title, `?page=${encodeURIComponent(url)}`);
+    // 更新浏览器历史记录与外壳导航栈
+    if (pushHistory !== false) {
+        history.pushState({ url, title, menuItemId: menuItem?.id, tabIndex: currentTabIndex }, title, `?page=${encodeURIComponent(url)}`);
+        const entries = window.CommandBar ? window.CommandBar.buildPageIndex(menuConfig) : [];
+        const matched = window.CommandBar ? window.CommandBar.findEntryByUrl(entries, url) : null;
+        syncNavStack(url, title, matched);
+    }
 }
 
 // 更新页面Tabs
@@ -510,19 +615,38 @@ function updateActiveNavItem(activeItem) {
     if (subMenu) {
         subMenu.classList.add('open');
     }
+    // 如果是带 tab 的顶级菜单项，展开其子菜单并同步箭头方向
+    const nextSubMenu = activeItem.nextElementSibling;
+    if (nextSubMenu && nextSubMenu.classList.contains('sub-menu')) {
+        nextSubMenu.classList.add('open');
+        const toggleIcon = activeItem.querySelector('.toggle-icon');
+        if (toggleIcon) {
+            toggleIcon.style.transform = 'rotate(90deg)';
+        }
+    }
 }
 
 // 处理浏览器历史记录导航
 window.addEventListener('popstate', function (e) {
-    if (e.state) {
-        loadPage(e.state.url, e.state.title);
-
-        // 找到对应的导航项并激活
-        document.querySelectorAll('.nav-item a').forEach(item => {
-            if (item.dataset.url === e.state.url) {
-                updateActiveNavItem(item);
-            }
-        });
+    const url = (e.state && e.state.url) || new URLSearchParams(window.location.search).get('page');
+    if (!url) {
+        loadInitPage(false);
+        return;
+    }
+    const entries = window.CommandBar ? window.CommandBar.buildPageIndex(menuConfig) : [];
+    const entry = window.CommandBar ? window.CommandBar.findEntryByUrl(entries, url) : null;
+    if (entry) {
+        navigateToEntry(entry, false);
+        syncNavStack(url, entry.name, entry);
+        return;
+    }
+    // 非配置内 URL：按 URL 直接恢复
+    syncNavStack(url, '', null);
+    navigateFrame(url);
+    pageTitle.textContent = '';
+    if (pageTabs) {
+        pageTabs.innerHTML = '';
+        pageTabs.classList.add('hide');
     }
 });
 
