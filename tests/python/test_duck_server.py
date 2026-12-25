@@ -546,6 +546,12 @@ class TestCacheBusting(unittest.TestCase):
         self.assertIn('href="https://example.com/a.js"', out)
         self.assertIn('href="other.html"', out)
 
+    def test_add_cache_bust_per_asset_version(self):
+        html = '<script src="../../js/calendar.js"></script><link rel="stylesheet" href="../../css/calendar.css">'
+        out = ds.add_cache_bust(html, version_of=lambda p: "mtime-" + os.path.basename(p))
+        self.assertIn('src="../../js/calendar.js?v=mtime-calendar.js"', out)
+        self.assertIn('href="../../css/calendar.css?v=mtime-calendar.css"', out)
+
     def test_html_response_injects_ts(self):
         old_cwd = os.getcwd()
         port = _free_port()
@@ -566,8 +572,10 @@ class TestCacheBusting(unittest.TestCase):
                 body = response.read().decode("utf-8")
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.getheader("Cache-Control"), "no-store")
-                self.assertIn("js/markdown.js?v=" + str(ds.START_TS), body)
-                self.assertIn("css/markdown.css?v=" + str(ds.START_TS), body)
+                js_mtime = os.stat(os.path.join(WEB_TOOLS_DIR, "js", "markdown.js")).st_mtime_ns
+                css_mtime = os.stat(os.path.join(WEB_TOOLS_DIR, "css", "markdown.css")).st_mtime_ns
+                self.assertIn("js/markdown.js?v=" + str(js_mtime), body)
+                self.assertIn("css/markdown.css?v=" + str(css_mtime), body)
             finally:
                 conn.close()
         finally:

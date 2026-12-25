@@ -1,7 +1,7 @@
 # -*- coding:utf-8 -*-
 # @author xupingmao <578749341@qq.com>
 # @since 2026/07/19
-# @modified 2026/07/19
+# @modified 2026/12/25
 '''
 命令行日历工具 (duck-calendar) —— 展示与管理日程
 
@@ -12,6 +12,7 @@
     python duck-calendar.py today                                    查看今天日程
     python duck-calendar.py update <id> [--date ..] [--time ..] [--title ..] [--desc ..] [--location ..]
     python duck-calendar.py delete <id>                            删除日程
+    python duck-calendar.py web [--port 3000] [--no-browser]      打开 Web 日历界面
 
 日期格式:
     today / tomorrow
@@ -19,208 +20,33 @@
     MM-DD / MM/DD            (取当前年)
 
 数据:
-    所有日程以 SQLite 存储于 data/calendar/calendar.db
-    数据对象使用 CalendarEvent 类, 持久化封装在 CalendarDao 中(基于 duck_utils.sqlite_util)
+    所有日程以 SQLite 存储于 ~/.duck-rush/data/duck-calendar/calendar.db
+    (可用 DUCK_CALENDAR_DB 覆盖; 旧版 data/calendar/calendar.db 会自动迁移)
+    Web 页面与 CLI 共用 duck_utils.server.calendar_util 数据层
+    端口优先级: --port > 环境变量 DUCK_SERVER_PORT > 默认值 8000 (与 duck-server 一致)
 '''
 import os
 import re
 import sys
-import time
 import argparse
 import calendar
-from dataclasses import dataclass
-from datetime import datetime, date, timedelta
-from typing import Optional, List, Dict, Any
+import platform
+import subprocess
+import time
+from typing import Any, Optional, Sequence
 
 try:
-    from duck_utils.sqlite_util import SqliteTableManager
+    from duck_utils.server import server_launcher
+    from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
+    from duck_utils.server.calendar_util import (
+        CalendarDao, CalendarError, CalendarEvent,
+        parse_date, parse_month, resolve_calendar_path, today_str,
+    )
 except ImportError:
     sys.stderr.write("无法导入 duck_utils 模块, 请先执行 `python install.py` 安装后重试。\n")
     sys.exit(1)
 
-# ---------------------------------------------------------------------------
-# 路径 & 常量
-# ---------------------------------------------------------------------------
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DATA_DIR = os.path.join(REPO_ROOT, "data")
-CALENDAR_DIR = os.path.join(DATA_DIR, "calendar")
-DB_PATH = os.path.join(CALENDAR_DIR, "calendar.db")
-
-
-# ---------------------------------------------------------------------------
-# 数据对象 (不使用裸 dict)
-# ---------------------------------------------------------------------------
-@dataclass
-class CalendarEvent:
-    """一条日程记录"""
-    date: str                       # YYYY-MM-DD
-    title: str
-    time: str = ""                 # HH:MM, 可空
-    description: str = ""
-    location: str = ""
-    created_time: float = 0.0
-    id: int = 0
-
-    @staticmethod
-    def from_row(row: Dict[str, Any]) -> "CalendarEvent":
-        """由 SqliteTableManager 返回的字段字典构造对象(仅在 DAO 边界使用 dict)"""
-        return CalendarEvent(
-            id=int(row.get("id", 0)),
-            date=row.get("date", ""),
-            time=(row.get("time", "") or ""),
-            title=(row.get("title", "") or ""),
-            description=(row.get("description", "") or ""),
-            location=(row.get("location", "") or ""),
-            created_time=float(row.get("created_time", 0.0) or 0.0),
-        )
-
-
-# ---------------------------------------------------------------------------
-# DAO (基于 duck_utils.sqlite_util)
-# ---------------------------------------------------------------------------
-class CalendarDao:
-    """日程数据的 SQLite 持久化层(DAO)"""
-
-    TABLE = "events"
-
-    def __init__(self, db_path: str = DB_PATH) -> None:
-        self.db_path = db_path
-        os.makedirs(os.path.dirname(db_path), exist_ok=True)
-        # pkName=None -> 自动创建 id integer primary key autoincrement
-        # SqliteTableManager.execute 默认 debug=False(静默, 不打印 SQL), 直接复用即可
-        self.manager = SqliteTableManager(db_path, self.TABLE)
-        self._ensure_schema()
-
-    def _ensure_schema(self) -> None:
-        m = self.manager
-        m.add_column("date", "text", "")
-        m.add_column("time", "text", "")
-        m.add_column("title", "text", "")
-        m.add_column("description", "text", "")
-        m.add_column("location", "text", "")
-        m.add_column("created_time", "real", 0.0)
-        m.add_index(["date", "time"])
-
-    # ---- 写 ----
-    def add(self, ev: CalendarEvent) -> CalendarEvent:
-        if not ev.created_time:
-            ev.created_time = time.time()
-        sql = ("INSERT INTO %s (date, time, title, description, location, created_time) "
-                "VALUES (:date, :time, :title, :description, :location, :created_time)") % self.TABLE
-        self.manager.execute(sql, parameters={
-            "date": ev.date, "time": ev.time, "title": ev.title,
-            "description": ev.description, "location": ev.location,
-            "created_time": ev.created_time,
-        })
-        rows = self.manager.execute("SELECT last_insert_rowid() AS id")
-        ev.id = int(rows[0]["id"]) if rows else 0
-        return ev
-
-    def update(self, eid: int, **changes: Any) -> bool:
-        # 仅允许固定白名单列; 列名来自代码常量(非用户输入), 值全部参数化
-        allowed = ("date", "time", "title", "description", "location")
-        sets, params = [], {}
-        for col in allowed:
-            if col in changes:
-                sets.append("%s = :%s" % (col, col))
-                params[col] = changes[col]
-        if not sets:
-            return False
-        params["id"] = eid
-        sql = "UPDATE %s SET %s WHERE id = :id" % (self.TABLE, ", ".join(sets))
-        self.manager.execute(sql, parameters=params)
-        return self.get_by_id(eid) is not None
-
-    def delete(self, eid: int) -> bool:
-        if self.get_by_id(eid) is None:
-            return False
-        self.manager.execute("DELETE FROM %s WHERE id = :id" % self.TABLE,
-                             parameters={"id": eid})
-        return True
-
-    # ---- 读 ----
-    def get_by_id(self, eid: int) -> Optional[CalendarEvent]:
-        sql = "SELECT * FROM %s WHERE id = :id" % self.TABLE
-        rows = self.manager.execute(sql, parameters={"id": eid})
-        return CalendarEvent.from_row(rows[0]) if rows else None
-
-    def list_by_date(self, date_str: str) -> List[CalendarEvent]:
-        sql = "SELECT * FROM %s WHERE date = :date ORDER BY time, id" % self.TABLE
-        return [CalendarEvent.from_row(r) for r in
-                self.manager.execute(sql, parameters={"date": date_str})]
-
-    def list_by_month(self, year: int, month: int) -> List[CalendarEvent]:
-        # 通配符 % 作为绑定参数的值传入, 不拼进 SQL 文本
-        prefix = "%04d-%02d-" % (year, month)
-        sql = "SELECT * FROM %s WHERE date LIKE :pat ORDER BY date, time, id" % self.TABLE
-        return [CalendarEvent.from_row(r) for r in
-                self.manager.execute(sql, parameters={"pat": prefix + "%"})]
-
-    def list_range(self, start: str, end: str) -> List[CalendarEvent]:
-        sql = "SELECT * FROM %s WHERE date >= :start AND date <= :end ORDER BY date, time, id" % self.TABLE
-        return [CalendarEvent.from_row(r) for r in
-                self.manager.execute(sql, parameters={"start": start, "end": end})]
-
-    def list_upcoming(self, from_date: str, limit: int = 10) -> List[CalendarEvent]:
-        sql = "SELECT * FROM %s WHERE date >= :from_date ORDER BY date, time, id LIMIT :lim" % self.TABLE
-        return [CalendarEvent.from_row(r) for r in
-                self.manager.execute(sql, parameters={"from_date": from_date, "lim": limit})]
-
-    def list_all(self) -> List[CalendarEvent]:
-        sql = "SELECT * FROM %s ORDER BY date, time, id" % self.TABLE
-        return [CalendarEvent.from_row(r) for r in self.manager.execute(sql)]
-
-    def close(self) -> None:
-        self.manager.close()
-
-
-# 模块级单例, 供各 CLI 子命令共用
-dao = CalendarDao()
-
-
-# ---------------------------------------------------------------------------
-# 日期解析
-# ---------------------------------------------------------------------------
-def _today() -> date:
-    return date.today()
-
-
-def today_str() -> str:
-    return _today().strftime("%Y-%m-%d")
-
-
-def parse_date(text: str) -> str:
-    """解析为 'YYYY-MM-DD', 失败抛 ValueError"""
-    t = (text or "").strip().lower()
-    if t in ("today", "t", "今", "今天"):
-        return today_str()
-    if t in ("tomorrow", "tmr", "明", "明天"):
-        return (_today() + timedelta(days=1)).strftime("%Y-%m-%d")
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"):
-        try:
-            return datetime.strptime(t, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
-    # 仅 月-日, 取当前年
-    for fmt in ("%m-%d", "%m/%d"):
-        try:
-            d = datetime.strptime(t, fmt)
-            return _today().replace(month=d.month, day=d.day).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
-    raise ValueError("无法解析日期: %r (支持 today / 2026-07-19 / 07-19 等)" % text)
-
-
-def parse_month(text: str):
-    """解析为 (year, month), 空串表示当前月"""
-    t = (text or "").strip()
-    if not t:
-        d = _today()
-        return d.year, d.month
-    m = re.match(r"^(\d{4})[-/](\d{1,2})$", t)
-    if not m:
-        raise ValueError("无法解析月份: %r (支持 2026-07)" % text)
-    return int(m.group(1)), int(m.group(2))
+_server_process: Optional[subprocess.Popen[Any]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -264,7 +90,8 @@ def _print_event(ev: CalendarEvent, title_w: int = 20) -> None:
 
 def show_month(year: int, month: int) -> None:
     """打印月历, 有日程的日期以 * 标注, 并在下方列出本月日程"""
-    events = dao.list_by_month(year, month)
+    with CalendarDao() as dao:
+        events = dao.list_by_month(year, month)
     event_days = set()
     for e in events:
         try:
@@ -299,35 +126,102 @@ def show_month(year: int, month: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Web 界面
+# ---------------------------------------------------------------------------
+def _tool_dir() -> str:
+    """返回 web-tools 目录（页面与 WSGI 脚本所在目录）。"""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web-tools")
+
+
+def _open_browser(url: str) -> bool:
+    """跨平台打开浏览器。"""
+    system = platform.system()
+    try:
+        if system == "Windows":
+            subprocess.run(["start", "", url], shell=True, check=True)
+        elif system == "Darwin":
+            subprocess.run(["open", url], check=True)
+        elif system == "Linux":
+            subprocess.run(["xdg-open", url], check=True)
+        else:
+            print("错误: 不支持的操作系统 %s" % system, file=sys.stderr)
+            return False
+        print("已打开浏览器: " + url)
+        return True
+    except (subprocess.CalledProcessError, OSError) as exc:
+        print("错误: 打开浏览器失败 - %s" % exc, file=sys.stderr)
+        return False
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    """复用 duck-server 打开日历 Web 页面（端口未监听时按 duck-server 规则拉起）。"""
+    global _server_process
+    port = resolve_port(args.port)
+    url = "http://localhost:%d/pages/calendar/calendar.html" % port
+    tool_dir = _tool_dir()
+    server_script = os.path.join(tool_dir, "duck-server.py")
+
+    if server_launcher.is_port_in_use(port):
+        print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+        return 0 if (args.no_browser or _open_browser(url)) else 1
+
+    _server_process = server_launcher.start_server(port, server_script, cwd=tool_dir)
+    if _server_process is None:
+        if server_launcher.is_port_in_use(port):
+            print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+            return 0 if (args.no_browser or _open_browser(url)) else 1
+        return 1
+
+    if not args.no_browser and not _open_browser(url):
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        return 1
+
+    print("日历页面地址: " + url)
+    print("数据文件: " + resolve_calendar_path())
+    print("按 Ctrl+C 停止服务")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\n正在停止日历 Web 服务...")
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        print("服务已停止")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # CLI 子命令
 # ---------------------------------------------------------------------------
 def cmd_add(args: argparse.Namespace) -> None:
-    date_str = parse_date(args.date)
     ev = CalendarEvent(
-        date=date_str,
+        date=parse_date(args.date),
         title=args.title,
         time=(args.time or ""),
         description=(args.desc or ""),
         location=(args.location or ""),
         created_time=time.time(),
     )
-    ev = dao.add(ev)
+    with CalendarDao() as dao:
+        ev = dao.add(ev)
     print("已添加日程 #%d: %s %s" % (ev.id, ev.date, ev.title))
 
 
 def cmd_list(args: argparse.Namespace) -> None:
-    if args.all:
-        items = dao.list_all()
-    elif args.month:
-        y, m = parse_month(args.month)
-        items = dao.list_by_month(y, m)
-    elif args.date:
-        items = dao.list_by_date(parse_date(args.date))
-    elif args.upcoming is not None:
-        n = args.upcoming if args.upcoming > 0 else 10
-        items = dao.list_upcoming(today_str(), limit=n)
-    else:
-        items = dao.list_by_date(today_str())
+    with CalendarDao() as dao:
+        if args.all:
+            items = dao.list_all()
+        elif args.month:
+            y, m = parse_month(args.month)
+            items = dao.list_by_month(y, m)
+        elif args.date:
+            items = dao.list_by_date(parse_date(args.date))
+        elif args.upcoming is not None:
+            n = args.upcoming if args.upcoming > 0 else 10
+            items = dao.list_upcoming(today_str(), limit=n)
+        else:
+            items = dao.list_by_date(today_str())
 
     if not items:
         print("没有日程")
@@ -348,7 +242,8 @@ def cmd_show(args: argparse.Namespace) -> None:
 
 
 def cmd_today(args: argparse.Namespace) -> None:
-    items = dao.list_by_date(today_str())
+    with CalendarDao() as dao:
+        items = dao.list_by_date(today_str())
     if not items:
         print("今天没有日程")
         return
@@ -372,14 +267,18 @@ def cmd_update(args: argparse.Namespace) -> None:
     if not changes:
         print("没有任何修改")
         return
-    if dao.update(args.id, **changes):
+    with CalendarDao() as dao:
+        ok = dao.update(args.id, **changes)
+    if ok:
         print("已更新日程 #%d" % args.id)
     else:
         print("未找到日程 #%d" % args.id)
 
 
 def cmd_delete(args: argparse.Namespace) -> None:
-    if dao.delete(args.id):
+    with CalendarDao() as dao:
+        ok = dao.delete(args.id)
+    if ok:
         print("已删除日程 #%d" % args.id)
     else:
         print("未找到日程 #%d" % args.id)
@@ -396,7 +295,8 @@ def build_parser() -> argparse.ArgumentParser:
                  "  duck-calendar.py show 2026-07          # 查看 7 月月历\n"
                  "  duck-calendar.py today                 # 查看今天\n"
                  "  duck-calendar.py update 3 --time 15:00  # 修改 ID=3 的时间\n"
-                 "  duck-calendar.py delete 3             # 删除 ID=3"))
+                 "  duck-calendar.py delete 3              # 删除 ID=3\n"
+                 "  duck-calendar.py web                   # 打开 Web 日历界面"))
     sub = parser.add_subparsers(dest="command")
 
     p_add = sub.add_parser("add", help="添加日程",
@@ -455,20 +355,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_del.add_argument("id", type=int, help="日程 ID(可用 list 查看)")
     p_del.set_defaults(func=cmd_delete)
 
+    p_web = sub.add_parser("web", help="打开 Web 日历界面",
+                           formatter_class=argparse.RawDescriptionHelpFormatter,
+                           description=("启动/复用 duck-server 并在浏览器打开日历页面。\n"
+                                        "端口优先级: --port > 环境变量 %s > 默认值 %d\n"
+                                        "示例: duck-calendar.py web --port 3000" % (PORT_ENV_VAR, DEFAULT_PORT)))
+    p_web.add_argument("--port", "-p", type=int, default=None,
+                       help="HTTP 端口 (默认继承 %s 或 %d)" % (PORT_ENV_VAR, DEFAULT_PORT))
+    p_web.add_argument("--no-browser", action="store_true", help="只启动服务，不打开浏览器")
+    p_web.set_defaults(func=cmd_web)
+
     return parser
 
 
-def main() -> None:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         parser.print_help()
-        return
+        return 0
     try:
-        args.func(args)
-    finally:
-        dao.close()
+        result = args.func(args)
+        return int(result or 0)
+    except CalendarError as exc:
+        print("错误: %s" % exc, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        sys.exit(0)
+    sys.exit(main())

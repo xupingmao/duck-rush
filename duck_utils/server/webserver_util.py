@@ -164,9 +164,17 @@ def append_cache_param(url: str, key: str, value: str) -> str:
     return base + ("#" + fragment if hash_mark else "")
 
 
-def add_cache_bust(html: str, ts: Optional[int] = None) -> str:
-    """给 HTML 中的本地静态资源引用追加 ``?v=<启动时间戳>``。"""
-    version = str(START_TS if ts is None else ts)
+def add_cache_bust(
+    html: str,
+    ts: Optional[int] = None,
+    version_of: Optional[Callable[[str], Optional[str]]] = None,
+) -> str:
+    """给 HTML 中的本地静态资源引用追加 ``?v=<版本号>``。
+
+    默认使用进程启动时间戳；传入 ``version_of`` 时按资源路径逐个解析版本号
+    （通常取文件 mtime_ns），使文件改动无需重启服务即可绕过浏览器缓存。
+    """
+    fallback = str(START_TS if ts is None else ts)
 
     def replace(match: "re.Match[str]") -> str:
         url = match.group(3)
@@ -178,6 +186,11 @@ def add_cache_bust(html: str, ts: Optional[int] = None) -> str:
         path = stripped.split("?", 1)[0].split("#", 1)[0]
         if not path.lower().endswith(_CACHE_ASSET_EXTENSIONS):
             return match.group(0)
+        version = fallback
+        if version_of is not None:
+            resolved = version_of(path)
+            if resolved:
+                version = resolved
         return match.group(1) + "=" + match.group(2) + append_cache_param(
             url, CACHE_BUST_PARAM, version
         ) + match.group(2)
@@ -320,7 +333,19 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
                 html = fp.read().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             return False
-        body = add_cache_bust(html).encode("utf-8")
+        def version_of(asset_path: str) -> str:
+            try:
+                if asset_path.startswith("/"):
+                    full_path = self.translate_path(asset_path)
+                else:
+                    full_path = os.path.normpath(
+                        os.path.join(os.path.dirname(path), asset_path)
+                    )
+                return str(os.stat(full_path).st_mtime_ns)
+            except OSError:
+                return str(START_TS)
+
+        body = add_cache_bust(html, version_of=version_of).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -346,6 +371,11 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             return
         self.send_error(405, "Method Not Allowed")
 
+    def do_PATCH(self) -> None:
+        if self.handle_custom_route("PATCH"):
+            return
+        self.send_error(405, "Method Not Allowed")
+
     def do_DELETE(self) -> None:
         if self.handle_custom_route("DELETE"):
             return
@@ -358,7 +388,7 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         if origins and len(origins) > 0:
             origin = origins[0] if origins != ["*"] else "*"
             self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.send_header("Access-Control-Max-Age", "86400")
 
