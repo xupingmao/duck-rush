@@ -1,6 +1,6 @@
 /* ============================================================
  * Todo 管理工具 · 移动版（下钻：项目 → 任务 → 评论）
- * 纯前端，与 PC 版共享同一份 localStorage 数据
+ * 数据唯一来源为 WSGI 接口 /api/wsgi/todo.py（与 duck-todo CLI 共享 todos.json）
  * ============================================================ */
 (function () {
   "use strict";
@@ -363,12 +363,9 @@
     document.documentElement.setAttribute("data-theme", theme);
     const b = $("#themeToggle");
     if (b) b.textContent = theme === "light" ? "☀️" : "🌙";
-    try { localStorage.setItem(S.THEME_KEY, theme); } catch (e) {}
   }
   function initTheme() {
-    let theme = "dark";
-    try { theme = localStorage.getItem(S.THEME_KEY) || "dark"; } catch (e) {}
-    applyTheme(theme);
+    applyTheme("dark");
     $("#themeToggle").addEventListener("click", () => {
       const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
       applyTheme(next);
@@ -389,7 +386,6 @@
       else if (state.view === "tasks") taskForm(null);
     });
     $("#modeToggle").addEventListener("click", () => {
-      try { localStorage.setItem(S.MODE_KEY, "pc"); } catch (e) {}
       location.href = "pc.html?mode=pc";
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });

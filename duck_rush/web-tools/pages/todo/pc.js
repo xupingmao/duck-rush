@@ -1,6 +1,6 @@
 /* ============================================================
  * Todo 管理工具 · PC 版（三栏：项目 / 任务 / 评论）
- * 纯前端，数据持久化于 localStorage（与移动版共享同一份数据）
+ * 数据唯一来源为 WSGI 接口 /api/wsgi/todo.py（与 duck-todo CLI 共享 todos.json）
  * ============================================================ */
 (function () {
   "use strict";
@@ -315,12 +315,9 @@
     document.documentElement.setAttribute("data-theme", theme);
     const b = $("#themeToggle");
     if (b) b.textContent = theme === "light" ? "☀️" : "🌙";
-    try { localStorage.setItem(S.THEME_KEY, theme); } catch (e) {}
   }
   function initTheme() {
-    let theme = "dark";
-    try { theme = localStorage.getItem(S.THEME_KEY) || "dark"; } catch (e) {}
-    applyTheme(theme);
+    applyTheme("dark");
     $("#themeToggle").addEventListener("click", () => {
       const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
       applyTheme(next);
@@ -416,7 +413,6 @@
     });
 
     $("#modeToggle").addEventListener("click", () => {
-      try { localStorage.setItem(S.MODE_KEY, "mobile"); } catch (e) {}
       location.href = "mobile.html?mode=mobile";
     });
 
