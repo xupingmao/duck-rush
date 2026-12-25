@@ -371,7 +371,7 @@ class ReminderDao:
         return self._run(action)
 
     def list_all(self, status: str = "all") -> List[Reminder]:
-        """按提醒时间升序返回提醒，可按状态筛选。"""
+        """按提醒时间倒序返回提醒，可按状态筛选。"""
         if status not in STATUS_OPTIONS:
             raise RemindError("状态必须是 all / active / pending / triggered / done 之一")
 
@@ -382,7 +382,7 @@ class ReminderDao:
                 selected = [it for it in items if it.status == status]
             else:
                 selected = list(items)
-            return sorted(selected, key=lambda x: x.remind_time)
+            return sorted(selected, key=lambda x: (x.remind_time, x.id), reverse=True)
 
         return self._run(action, write=False)
 

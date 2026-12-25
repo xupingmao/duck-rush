@@ -68,7 +68,7 @@ class RemindUtilTest(unittest.TestCase):
         second = self.dao.add(now + 50, "喝水")
         self.assertEqual(first.id, 1)
         self.assertEqual(second.id, 2)
-        self.assertEqual([it.id for it in self.dao.list_all()], [2, 1])
+        self.assertEqual([it.id for it in self.dao.list_all()], [1, 2])
         self.assertEqual(self.dao.get_by_id(1).message, "开会")  # type: ignore[union-attr]
         self.assertEqual(self.dao.stats()["active"], 2)
 
@@ -81,6 +81,23 @@ class RemindUtilTest(unittest.TestCase):
         self.assertEqual(self.dao.stats()["total"], 1)
         self.assertTrue(self.dao.remove(2))
         self.assertFalse(self.dao.remove(2))
+
+    def test_list_all_sorted_desc(self) -> None:
+        """列表按提醒时间倒序，时间相同时按 ID 倒序。"""
+        now = time.time()
+        self.dao.add(now + 100, "最晚")
+        self.dao.add(now + 50, "较早")
+        self.dao.add(now + 100, "同时间")
+        items = self.dao.list_all()
+        self.assertEqual([it.id for it in items], [3, 1, 2])
+        self.assertEqual([it.remind_time for it in items],
+                         sorted((it.remind_time for it in items), reverse=True))
+        # 到期认领仍取最早到期的一条，不受展示排序影响
+        self.dao.update(1, remind_time=now - 10)
+        self.dao.update(2, remind_time=now - 20)
+        due = self.dao.get_due()
+        assert due is not None
+        self.assertEqual(due.id, 2)
 
     def test_claim_and_resolve(self) -> None:
         now = time.time()
