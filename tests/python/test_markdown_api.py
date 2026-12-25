@@ -251,6 +251,16 @@ class MarkdownSplitTest(unittest.TestCase):
         self.assertEqual(shared.decode_text_bytes("中文".encode("utf-16")),
                          ("中文", "utf-16"))
 
+    def test_asset_mime_and_client_guard(self) -> None:
+        self.assertEqual(shared.image_mime_type("C:/notes/a.JPG"), "image/jpeg")
+        self.assertEqual(shared.image_mime_type("a.webp"), "image/webp")
+        self.assertEqual(shared.image_mime_type("a.bin"), "application/octet-stream")
+        self.assertTrue(shared.is_allowed_client("127.0.0.1"))
+        self.assertTrue(shared.is_allowed_client("::1"))
+        self.assertTrue(shared.is_allowed_client("::ffff:127.0.0.1"))
+        self.assertFalse(shared.is_allowed_client("192.168.1.10"))
+        self.assertIn("C%3A%2Fnotes%2Fassets%2Fpic.png", shared.asset_url("C:\\notes\\assets\\pic.png"))
+
     def test_handlers_live_in_scripts(self) -> None:
         cases = {
             "md_browse": "MarkdownBrowseHandler",

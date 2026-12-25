@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """WSGI 脚本：/api/wsgi/md_raw.py?path=<path> —— 读取非 Markdown 文件。"""
 
-import mimetypes
 import os
 import sys
 from typing import Any, Dict, Optional, Tuple
@@ -9,7 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 from duck_utils.server.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.server.markdown_util import (
     IMAGE_EXTENSIONS, MarkdownBaseHandler, asset_url, decode_text_bytes, fail,
-    hex_preview, normalize_path, ok,
+    hex_preview, image_mime_type, normalize_path, ok,
 )
 
 
@@ -25,7 +24,7 @@ def read_other_file(path: str) -> Dict[str, Any]:
         raise ValueError("文件不存在: %s" % target)
     lower_path = target.lower()
     if lower_path.endswith(IMAGE_EXTENSIONS):
-        mime = mimetypes.guess_type(target)[0] or "application/octet-stream"
+        mime = image_mime_type(target)
         return {
             "path": target,
             "kind": "image",
@@ -37,7 +36,7 @@ def read_other_file(path: str) -> Dict[str, Any]:
         raw = fp.read()
     decoded: Optional[Tuple[str, str]] = decode_text_bytes(raw)
     if decoded is None:
-        mime = mimetypes.guess_type(target)[0] or "application/octet-stream"
+        mime = image_mime_type(target)
         return {
             "path": target,
             "kind": "binary",

@@ -12,8 +12,9 @@ from typing import Any, Dict, Optional, Tuple
 
 from duck_utils.server.markdown_util import (  # noqa: F401
     ASSETS_DIR, ASSET_API_PATH, ALLOWED_CLIENT_HOSTS, FALLBACK_TEXT_ENCODINGS,
-    IMAGE_EXTENSIONS, MD_EXTENSIONS, SAVABLE_ENCODINGS, MarkdownBaseHandler,
-    _MarkdownBase, asset_url, decode_text_bytes, ensure_md_path, fail, hex_preview,
+    IMAGE_EXTENSIONS, IMAGE_MIME_TYPES, MD_EXTENSIONS, SAVABLE_ENCODINGS,
+    MarkdownBaseHandler, _MarkdownBase, asset_url, decode_text_bytes,
+    ensure_md_path, fail, hex_preview, image_mime_type, is_allowed_client,
     looks_like_text, normalize_path, ok, read_markdown, write_markdown,
     write_text_file,
 )

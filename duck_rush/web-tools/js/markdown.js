@@ -806,6 +806,39 @@
                 openFile(path, target.hash);
             }
         });
+        // 图片加载失败时先尝试等价的 WSGI 附件接口（兼容代理 / CSP 拦截直出路由），
+        // 仍失败则在图片下方给出明确提示，而不是只显示一个空白破图。
+        function showImageError(img) {
+            if (img.parentNode && img.parentNode.querySelector && img.parentNode.querySelector('.md-image-error')) {
+                return;
+            }
+            var hint = document.createElement('div');
+            hint.className = 'md-image-error';
+            hint.textContent = '图片加载失败：' + (img.getAttribute('src') || '') +
+                '（请确认附件文件存在，或刷新页面重试）';
+            if (img.parentNode) {
+                img.parentNode.insertBefore(hint, img.nextSibling);
+            }
+        }
+        $('mdPreview').addEventListener('error', function (event) {
+            var img = event.target;
+            if (!img || img.tagName !== 'IMG') {
+                return;
+            }
+            var src = img.getAttribute('src') || '';
+            if (img.dataset.assetFallback) {
+                showImageError(img);
+                return;
+            }
+            if (src.indexOf('/api/md/asset?') === 0) {
+                img.dataset.assetFallback = '1';
+                img.addEventListener('error', function () { showImageError(img); }, { once: true });
+                img.src = '/api/wsgi/md_asset.py?' + src.slice('/api/md/asset?'.length);
+                return;
+            }
+            showImageError(img);
+        }, true);
+
         document.getElementById('btnSave').addEventListener('click', save);
         document.getElementById('btnUpload').addEventListener('click', function () {
             document.getElementById('fileUpload').click();

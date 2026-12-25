@@ -71,9 +71,9 @@ class WebToolsRequestHandler(DuckRequestHandler):
         if path != ASSET_PATH:
             return False
         host = self.client_address[0] if self.client_address else ""
-        from duck_utils.server.markdown_util import ALLOWED_CLIENT_HOSTS, normalize_path
+        from duck_utils.server.markdown_util import image_mime_type, is_allowed_client, normalize_path
 
-        if host not in ALLOWED_CLIENT_HOSTS:
+        if not is_allowed_client(host):
             self.send_error(403, "Forbidden")
             return True
         try:
@@ -84,13 +84,10 @@ class WebToolsRequestHandler(DuckRequestHandler):
             if not os.path.isfile(file_path):
                 self.send_error(404, "File not found")
                 return True
-            import mimetypes
-
             with open(file_path, "rb") as fp:
                 data = fp.read()
             self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(file_path)[0]
-                             or "application/octet-stream")
+            self.send_header("Content-Type", image_mime_type(file_path))
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()

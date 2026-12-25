@@ -254,6 +254,16 @@ body {
 }
 #mdPreview pre code { background: transparent; padding: 0; }
 #mdPreview img { max-width: 100%; border-radius: 6px; }
+.md-image-error {
+    margin: 8px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--md-border);
+    border-radius: 6px;
+    background: var(--md-hover);
+    color: var(--md-error);
+    font-size: 12px;
+    word-break: break-all;
+}
 #mdPreview a { color: var(--md-accent); }
 #mdPreview hr { border: 0; border-top: 1px solid var(--md-border); margin: 1.5em 0; }
 #mdPreview table { border-collapse: collapse; margin: 0.8em 0; width: 100%; }

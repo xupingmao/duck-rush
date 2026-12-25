@@ -33,6 +33,19 @@ SAVABLE_ENCODINGS: Tuple[str, ...] = (
 ASSETS_DIR: str = "assets"
 ALLOWED_CLIENT_HOSTS: Tuple[str, ...] = ("127.0.0.1", "::1", "localhost")
 ASSET_API_PATH: str = "/api/md/asset"
+# 显式图片 MIME 映射：避免部分系统 mimetypes 注册表缺失导致返回 octet-stream，
+# 浏览器无法把附件当作 <img> 渲染。
+IMAGE_MIME_TYPES: Dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".bmp": "image/bmp",
+    ".ico": "image/x-icon",
+    ".avif": "image/avif",
+}
 
 
 def ok(data: Any = None, message: str = "ok") -> Dict[str, Any]:
@@ -62,9 +75,25 @@ def ensure_md_path(raw: str, must_exist: bool = False) -> str:
     return path
 
 
+def is_allowed_client(host: str) -> bool:
+    """校验本机访问地址，兼容 IPv4 映射的 IPv6 环回地址（::ffff:127.0.0.1）。"""
+    normalized = str(host or "").strip().lower()
+    if normalized.startswith("::ffff:"):
+        normalized = normalized[len("::ffff:"):]
+    return normalized in ALLOWED_CLIENT_HOSTS
+
+
+def image_mime_type(path: str) -> str:
+    """优先按扩展名返回图片 MIME，缺失时回退 mimetypes 或二进制类型。"""
+    import mimetypes
+
+    ext = os.path.splitext(path)[1].lower()
+    return IMAGE_MIME_TYPES.get(ext) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+
 def asset_url(path: str) -> str:
-    """生成附件下载地址；图片等二进制文件由 HTTP 服务直接输出。"""
-    return ASSET_API_PATH + "?path=" + quote(path, safe="")
+    """生成附件下载地址；统一用正斜杠，避免 Windows 反斜杠被代理或浏览器改写。"""
+    return ASSET_API_PATH + "?path=" + quote(path.replace("\\", "/"), safe="")
 
 
 def read_markdown(path: str) -> str:
@@ -164,7 +193,7 @@ class MarkdownBaseHandler:
         """Markdown 接口可读写本地文件，仅允许本机访问。"""
         address = getattr(self._res, "client_address", None)
         host = address[0] if address else ""
-        if host not in ALLOWED_CLIENT_HOSTS:
+        if not is_allowed_client(host):
             return fail("仅允许本机访问", code=403)
         return None
 

@@ -5,14 +5,13 @@ HTTP 服务仍保留 ``/api/md/asset`` 的二进制直出路由供 <img src> 使
 提供等价的 CGI 实现，便于脱离 HTTP 服务单独调用。
 """
 
-import mimetypes
 import os
 import sys
 from typing import Any
 
 from duck_utils.server.wsgi_util import make_app, run_wsgi_cgi
 from duck_utils.server.markdown_util import (
-    ALLOWED_CLIENT_HOSTS, MarkdownBaseHandler, normalize_path,
+    MarkdownBaseHandler, image_mime_type, is_allowed_client, normalize_path,
 )
 
 
@@ -31,7 +30,7 @@ class MarkdownAssetHandler(MarkdownBaseHandler):
                 return
             with open(path, "rb") as fp:
                 data = fp.read()
-            ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
+            ctype = image_mime_type(path)
             self._res.send_response(200)
             self._res.send_header("Content-Type", ctype)
             self._res.send_header("Content-Length", str(len(data)))
