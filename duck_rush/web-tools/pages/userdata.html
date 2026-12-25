@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户数据管理 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/userdata.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="ud-app" id="udApp">
+    <header class="ud-topbar">
+        <span class="ud-brand">🗂️ 用户数据管理</span>
+        <span class="ud-root" id="udRoot" title="数据根目录">~/.duck-rush/data</span>
+        <span class="spacer"></span>
+        <button class="ud-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+        <button class="ud-btn" id="btnRefresh" type="button">↻ 刷新</button>
+    </header>
+
+    <div class="ud-banner" id="udBanner" hidden>
+        <span id="udBannerText"></span>
+        <button class="ud-btn small" id="btnBannerRetry" type="button">重试</button>
+    </div>
+
+    <div class="ud-columns">
+        <aside class="ud-panel ud-sidebar">
+            <div class="ud-side-head">
+                <h3>命令数据目录</h3>
+                <span class="ud-meta" id="udDirCount"></span>
+            </div>
+            <div class="ud-side-summary" id="udSummary"></div>
+            <div class="ud-side-list" id="udCmdList"></div>
+            <div class="ud-side-foot">
+                <button class="ud-btn small" id="btnNavBackup" type="button">📦 备份 / 恢复</button>
+            </div>
+        </aside>
+
+        <main class="ud-panel ud-main">
+            <nav class="ud-tabs" role="tablist">
+                <button class="ud-tab" id="tabOverview" data-tab="overview" type="button">概览</button>
+                <button class="ud-tab" id="tabBrowse" data-tab="browse" type="button">目录浏览</button>
+                <button class="ud-tab" id="tabSearch" data-tab="search" type="button">搜索</button>
+                <button class="ud-tab" id="tabBackup" data-tab="backup" type="button">备份 / 恢复</button>
+            </nav>
+
+            <div class="ud-main-body">
+                <section class="ud-view" id="viewOverview" aria-label="数据概览">
+                    <div class="ud-stat-grid" id="udStatGrid"></div>
+                    <div class="ud-card">
+                        <div class="ud-card-head">
+                            <h2>各命令数据占用</h2>
+                            <span class="ud-meta">点击目录名进入浏览</span>
+                        </div>
+                        <div class="ud-table-wrap">
+                            <table class="ud-table" id="udOverviewTable"></table>
+                        </div>
+                    </div>
+                    <div class="ud-card" id="udMetaCard" hidden>
+                        <div class="ud-card-head"><h2>安装元数据（duck.json）</h2></div>
+                        <pre class="ud-code" id="udMetaContent"></pre>
+                    </div>
+                </section>
+
+                <section class="ud-view" id="viewBrowse" aria-label="目录浏览" hidden>
+                    <div class="ud-breadcrumb" id="udBreadcrumb"></div>
+                    <div class="ud-browse-grid">
+                        <div class="ud-card ud-file-card">
+                            <div class="ud-card-head">
+                                <h2>文件列表 <span class="ud-meta" id="udListMeta"></span></h2>
+                                <button class="ud-btn small" id="btnDeleteDir" type="button" hidden>删除此目录</button>
+                            </div>
+                            <div class="ud-table-wrap">
+                                <table class="ud-table" id="udFileTable"></table>
+                            </div>
+                        </div>
+                        <div class="ud-card ud-preview-card">
+                            <div class="ud-card-head">
+                                <h2>内容预览 <span class="ud-meta" id="udPreviewMeta">选择文件查看</span></h2>
+                                <div class="ud-inline">
+                                    <button class="ud-btn small" id="btnEditFile" type="button" hidden>✎ 编辑</button>
+                                    <button class="ud-btn small primary" id="btnSaveFile" type="button" hidden>💾 保存</button>
+                                    <button class="ud-btn small" id="btnCancelEdit" type="button" hidden>取消</button>
+                                </div>
+                            </div>
+                            <div class="ud-preview-body" id="udPreviewBody">
+                                <div class="ud-empty">选择左侧文件查看内容（文本 / JSON / CSV / SQLite）</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="ud-view" id="viewSearch" aria-label="搜索" hidden>
+                    <div class="ud-card">
+                        <div class="ud-card-head"><h2>搜索用户数据</h2></div>
+                        <div class="ud-toolbar">
+                            <input class="ud-input grow" id="inpKeyword" type="search" placeholder="输入文件名或内容关键字…">
+                            <label class="ud-check"><input type="checkbox" id="chkContent"> 搜索文本内容</label>
+                            <button class="ud-btn primary" id="btnSearch" type="button">搜索</button>
+                        </div>
+                    </div>
+                    <div class="ud-card">
+                        <div class="ud-card-head"><h2>结果 <span class="ud-meta" id="udSearchMeta"></span></h2></div>
+                        <div class="ud-table-wrap">
+                            <table class="ud-table" id="udSearchTable"></table>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="ud-view" id="viewBackup" aria-label="备份与恢复" hidden>
+                    <div class="ud-backup-grid">
+                        <div class="ud-card">
+                            <div class="ud-card-head"><h2>📦 创建备份</h2></div>
+                            <div class="ud-form">
+                                <label class="ud-field">
+                                    <span>选择要备份的命令目录（不勾选则备份全部）</span>
+                                    <div class="ud-checklist" id="udBackupTargets"></div>
+                                </label>
+                                <label class="ud-field">
+                                    <span>ZIP 输出路径（可选，默认 ~/.duck-rush/backup-时间戳.zip）</span>
+                                    <input class="ud-input" id="inpBackupOut" type="text" placeholder="留空自动生成">
+                                </label>
+                                <button class="ud-btn primary" id="btnBackup" type="button">创建备份</button>
+                                <pre class="ud-code small" id="udBackupResult" hidden></pre>
+                            </div>
+                        </div>
+                        <div class="ud-card">
+                            <div class="ud-card-head"><h2>♻️ 从备份恢复</h2></div>
+                            <div class="ud-form">
+                                <label class="ud-field">
+                                    <span>备份 ZIP 文件路径</span>
+                                    <div class="ud-inline">
+                                        <input class="ud-input grow" id="inpRestoreFile" type="text" placeholder="输入本机 .zip 路径">
+                                        <button class="ud-btn" id="btnInspectBackup" type="button">检查</button>
+                                    </div>
+                                </label>
+                                <div class="ud-code small" id="udBackupInfo" hidden></div>
+                                <label class="ud-field">
+                                    <span>仅恢复以下命令目录（不勾选则恢复备份全部）</span>
+                                    <div class="ud-checklist" id="udRestoreTargets"></div>
+                                </label>
+                                <label class="ud-check"><input type="checkbox" id="chkOverwrite" checked> 覆盖已存在的文件</label>
+                                <button class="ud-btn danger" id="btnRestore" type="button">执行恢复</button>
+                                <pre class="ud-code small" id="udRestoreResult" hidden></pre>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <div class="ud-statusbar">
+                <span id="statusLeft">就绪</span>
+                <span>仅本机访问 · 预览上限 2 MB · CLI 与 Web 共用数据</span>
+            </div>
+        </main>
+    </div>
+</div>
+
+<div class="ud-toast" id="udToast" hidden role="status"></div>
+
+<div class="ud-modal" id="confirmModal" hidden>
+    <div class="ud-modal-box">
+        <div class="ud-modal-head">
+            <h3 id="confirmTitle">确认操作</h3>
+            <button class="ud-btn small" id="btnConfirmClose" type="button">✕</button>
+        </div>
+        <div class="ud-modal-body" id="confirmText"></div>
+        <div class="ud-modal-foot">
+            <button class="ud-btn small" id="btnConfirmCancel" type="button">取消</button>
+            <button class="ud-btn small danger" id="btnConfirmOk" type="button">确定</button>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/userdata.js"></script>
+</body>
+</html>

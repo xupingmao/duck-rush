@@ -269,6 +269,13 @@ const menuConfig = [
         description: "查看与编辑本机 CSV / TSV 文件：单元格编辑、行列增删、编码与分隔符识别、搜索过滤与导出，与 duck-csv CLI 共用后端。需要以 HTTP 模式启动。"
     },
     {
+        id: "userdata",
+        name: "用户数据管理",
+        icon: "🗂️",
+        url: "pages/userdata.html",
+        description: "管理 ~/.duck-rush/data 下各命令的用户数据：概览统计、目录浏览、内容预览与编辑、搜索、ZIP 备份恢复与受控删除，与 duck-userdata CLI 共用后端。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [
