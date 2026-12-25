@@ -1,7 +1,7 @@
 # -*- coding:utf-8 -*-
 # @author xupingmao <578749341@qq.com>
 # @since 2026/07/15
-# @modified 2026/07/15
+# @modified 2026/12/26
 '''
 命令行字典工具 (duck-dict)
 
@@ -17,122 +17,31 @@
     python duck-dict.py remove <key>            删除某个 key
     python duck-dict.py pop <key> [index]       删除某 key 下第 index 条(默认最后一条)
     python duck-dict.py edit <key>              用 $EDITOR 打开编辑该 key 的值
+    python duck-dict.py web [key] [--port N] [--no-browser]  打开 Web 字典界面
 
 说明:
-    - 数据默认存放在 data/dict/dict.jsonl(JSONL, 紧凑无缩进), 可用 -f/--file 指定其它文件
+    - 数据默认存放在 ~/.duck-rush/data/duck-dict/dict.jsonl(JSONL, 紧凑无缩进),
+      首次使用自动迁移旧仓库路径 data/dict/dict.jsonl; 可用 -f/--file 或 DUCK_DICT_FILE 指定其它文件
     - update 与 append 均接受多个值参数, 每个参数作为列表中的一项
 '''
-import os
-import sys
-import re
-import json
 import argparse
+import os
+import platform
 import subprocess
-from typing import Dict, List, Optional, Any
+import sys
+import time
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DATA_DIR = os.path.join(REPO_ROOT, "data")
-DEFAULT_DICT_PATH = os.path.join(DATA_DIR, "dict", "dict.jsonl")
+try:
+    from duck_utils.server import server_launcher
+    from duck_utils.server.dict_util import DictError, DictStore, get_dict_path
+    from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
+except ImportError:
+    sys.stderr.write("无法导入 duck_utils 模块, 请先执行 `python install.py` 安装后重试。\n")
+    sys.exit(1)
 
-
-# ---------------------------------------------------------------------------
-# 字典存储层 (DAO)
-# ---------------------------------------------------------------------------
-class DictStore:
-    """键值字典的 JSONL 持久化层, 每个 key 对应一个字符串列表"""
-
-    def __init__(self, path: str = DEFAULT_DICT_PATH) -> None:
-        self.path = path
-
-    def _ensure_dir(self) -> None:
-        d = os.path.dirname(self.path)
-        if d and not os.path.isdir(d):
-            os.makedirs(d, exist_ok=True)
-
-    def load(self) -> Dict[str, List[str]]:
-        """逐行读取 JSONL, 规整为 {key: [str, ...]} 形式, 跳过空行与损坏行"""
-        if not os.path.exists(self.path):
-            return {}
-        result: Dict[str, List[str]] = {}
-        try:
-            with open(self.path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    k = obj.get("key")
-                    v = obj.get("values", [])
-                    if k is None:
-                        continue
-                    if isinstance(v, list):
-                        result[k] = [str(x) for x in v]
-                    else:
-                        result[k] = [str(v)]
-        except OSError:
-            return {}
-        return result
-
-    def save(self, data: Dict[str, List[str]]) -> None:
-        """整体写回为紧凑 JSONL(每行一条, 无缩进, 先写临时文件再原子替换)"""
-        self._ensure_dir()
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            for k, v in data.items():
-                entry = {"key": k, "values": v}
-                f.write(json.dumps(entry, ensure_ascii=False,
-                                   separators=(",", ":")) + "\n")
-        os.replace(tmp, self.path)
-
-    def get(self, key: str) -> Optional[List[str]]:
-        return self.load().get(key)
-
-    def set_replace(self, key: str, values: List[str]) -> int:
-        """update 模式: 用 values 覆盖该 key"""
-        data = self.load()
-        data[key] = list(values)
-        self.save(data)
-        return len(data[key])
-
-    def append(self, key: str, values: List[str]) -> int:
-        """append 模式: 在 key 的列表末尾追加 values"""
-        data = self.load()
-        data.setdefault(key, []).extend(values)
-        self.save(data)
-        return len(data[key])
-
-    def remove(self, key: str) -> bool:
-        data = self.load()
-        if key in data:
-            data.pop(key)
-            self.save(data)
-            return True
-        return False
-
-    def remove_item(self, key: str, index: int) -> bool:
-        data = self.load()
-        items = data.get(key)
-        if not items or index < 0 or index >= len(items):
-            return False
-        items.pop(index)
-        self.save(data)
-        return True
-
-    def search(self, pattern: str) -> List[Dict[str, Any]]:
-        """按 key 搜索, 优先正则, 失败则退化为子串匹配"""
-        data = self.load()
-        try:
-            rx = re.compile(pattern)
-            match = lambda k: rx.search(k) is not None
-        except re.error:
-            match = lambda k: pattern in k
-        return [{"key": k, "values": v} for k, v in data.items() if match(k)]
-
-    def keys(self) -> List[str]:
-        return sorted(self.load().keys())
+_server_process: Optional[subprocess.Popen[Any]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -240,16 +149,80 @@ def cmd_edit(args: argparse.Namespace) -> None:
             pass
 
 
+def _tool_dir() -> str:
+    """返回 web-tools 目录（页面与 WSGI 脚本所在目录）。"""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web-tools")
+
+
+def _open_browser(url: str) -> bool:
+    """跨平台打开浏览器。"""
+    system = platform.system()
+    try:
+        if system == "Windows":
+            subprocess.run(["start", "", url], shell=True, check=True)
+        elif system == "Darwin":
+            subprocess.run(["open", url], check=True)
+        elif system == "Linux":
+            subprocess.run(["xdg-open", url], check=True)
+        else:
+            print("错误: 不支持的操作系统 %s" % system, file=sys.stderr)
+            return False
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print("无法打开浏览器: %s" % exc, file=sys.stderr)
+        return False
+    return True
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    """复用 duck-server 打开字典 Web 界面（可带 key 参数定位）。"""
+    global _server_process
+
+    port = resolve_port(args.port)
+    url = "http://localhost:%d/pages/dict.html" % port
+    if args.key:
+        url += "?key=" + quote(args.key, safe="")
+    tool_dir = _tool_dir()
+    server_script = os.path.join(tool_dir, "duck-server.py")
+
+    if server_launcher.is_port_in_use(port):
+        print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+        return 0 if (args.no_browser or _open_browser(url)) else 1
+
+    _server_process = server_launcher.start_server(port, server_script, cwd=tool_dir)
+    if _server_process is None:
+        if server_launcher.is_port_in_use(port):
+            print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+            return 0 if (args.no_browser or _open_browser(url)) else 1
+        return 1
+
+    if not args.no_browser and not _open_browser(url):
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        return 1
+
+    print("字典 Web 界面地址: " + url)
+    print("按 Ctrl+C 停止服务")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\n正在停止字典 Web 服务...")
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        print("服务已停止")
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # 解析 & 入口
 # ---------------------------------------------------------------------------
-SUBCOMMANDS = {"get", "search", "update", "set", "append", "list", "remove", "pop", "edit"}
+SUBCOMMANDS = {"get", "search", "update", "set", "append", "list", "remove", "pop", "edit", "web"}
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="命令行字典工具")
-    parser.add_argument("-f", "--file", default=DEFAULT_DICT_PATH,
-                        help="字典文件路径(默认 %s)" % DEFAULT_DICT_PATH)
+    parser = argparse.ArgumentParser(description="命令行字典工具（CLI + Web 界面）")
+    parser.add_argument("-f", "--file", default=None,
+                        help="字典文件路径(默认 ~/.duck-rush/data/duck-dict/dict.jsonl)")
 
     sub = parser.add_subparsers(dest="command")
 
@@ -293,16 +266,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("key")
     p.set_defaults(func=cmd_edit)
 
+    p = sub.add_parser("web", help="打开 Web 字典界面")
+    p.add_argument("key", nargs="?", default=None, help="打开时自动选中的 key")
+    p.add_argument("--port", "-p", type=int, default=None,
+                   help="服务端口(默认继承 DUCK_SERVER_PORT/8000)")
+    p.add_argument("--no-browser", action="store_true", help="只启动服务，不打开浏览器")
+    p.set_defaults(func=cmd_web)
+
     return parser
 
 
 def main() -> None:
     argv = sys.argv[1:]
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__)
+        sys.exit(0)
+
     # 快速查找: 第一个参数既不是已知子命令, 也不是选项(-开头)时, 当作 key 直接 get
     if (argv and not argv[0].startswith("-")
-            and argv[0] not in SUBCOMMANDS and argv[0] not in ("-h", "--help")):
+            and argv[0] not in SUBCOMMANDS):
         key = " ".join(argv)
-        store = DictStore(DEFAULT_DICT_PATH)
+        store = DictStore(get_dict_path())
         cmd_get_type = argparse.Namespace(key=key, store=store)
         cmd_get(cmd_get_type)
         return
@@ -312,8 +296,15 @@ def main() -> None:
     if not getattr(args, "command", None):
         parser.print_help()
         return
-    args.store = DictStore(args.file)
-    args.func(args)
+    if args.command != "web":
+        args.store = DictStore(args.file or get_dict_path())
+    try:
+        result = args.func(args)
+        if isinstance(result, int) and result != 0:
+            sys.exit(result)
+    except DictError as exc:
+        print("错误: %s" % exc, file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

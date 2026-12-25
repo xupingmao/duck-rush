@@ -276,6 +276,13 @@ const menuConfig = [
         description: "管理 ~/.duck-rush/data 下各命令的用户数据：概览统计、目录浏览、内容预览与编辑、搜索、ZIP 备份恢复与受控删除，与 duck-userdata CLI 共用后端。需要以 HTTP 模式启动。"
     },
     {
+        id: "dict",
+        name: "字典",
+        icon: "📖",
+        url: "pages/dict.html",
+        description: "查看与编辑 duck-dict 键值字典：按 key 正则/子串搜索、值的追加/覆盖/单行编辑、重命名与删除，与 duck-dict CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [

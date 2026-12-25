@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>字典 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/dict.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="dict-app">
+    <header class="dict-topbar">
+        <div class="dict-brand">
+            <span class="dict-logo">📖</span>
+            <div>
+                <h1>字典</h1>
+                <p class="dict-subtitle" id="dictStats">加载中…</p>
+            </div>
+        </div>
+        <div class="dict-topbar-actions">
+            <button class="dict-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+            <button class="dict-btn ghost" id="btnRefresh" type="button" title="刷新数据">↻ 刷新</button>
+        </div>
+    </header>
+
+    <div class="dict-error" id="dictError" hidden role="alert"></div>
+
+    <main class="dict-layout">
+        <aside class="dict-sidebar">
+            <div class="dict-sidebar-head">
+                <div class="dict-search-row">
+                    <input class="dict-input" id="inpSearch" type="search" placeholder="搜索 key（支持正则）…" autocomplete="off">
+                    <select class="dict-select" id="selMode" title="搜索模式" aria-label="搜索模式">
+                        <option value="auto">智能</option>
+                        <option value="regex">正则</option>
+                        <option value="contains">包含</option>
+                    </select>
+                </div>
+                <div class="dict-sidebar-bar">
+                    <span class="dict-list-meta" id="listMeta">0 个 key</span>
+                    <button class="dict-btn primary small" id="btnNewKey" type="button">＋ 新建 key</button>
+                </div>
+            </div>
+            <div class="dict-key-list" id="keyList" aria-label="key 列表"></div>
+        </aside>
+
+        <section class="dict-detail">
+            <div class="dict-empty" id="emptyState">
+                <div class="dict-empty-icon">🦆</div>
+                <p>从左侧选择一个 key，或新建一个 key 开始记录</p>
+            </div>
+
+            <div class="dict-detail-body" id="detailView" hidden>
+                <div class="dict-detail-head">
+                    <div class="dict-detail-title-wrap">
+                        <h2 class="dict-detail-title" id="detailKey"></h2>
+                        <span class="dict-badge" id="detailCount">0 条</span>
+                    </div>
+                    <div class="dict-detail-actions">
+                        <button class="dict-btn small" id="btnRenameKey" type="button">重命名</button>
+                        <button class="dict-btn danger ghost small" id="btnDeleteKey" type="button">删除 key</button>
+                    </div>
+                </div>
+
+                <div class="dict-values-wrap">
+                    <div class="dict-section-label">值列表</div>
+                    <div class="dict-value-list" id="valueList"></div>
+                </div>
+
+                <form class="dict-add-form" id="addValueForm" autocomplete="off">
+                    <div class="dict-section-label">添加值（每行一条）</div>
+                    <textarea class="dict-textarea" id="inpNewValue" rows="3" placeholder="输入一个或多个值，每行一条…"></textarea>
+                    <div class="dict-add-actions">
+                        <button class="dict-btn primary" type="submit" id="btnAppend">＋ 追加</button>
+                        <button class="dict-btn" type="button" id="btnReplace">覆盖写入</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </main>
+</div>
+
+<div class="dict-toast" id="dictToast" hidden role="status"></div>
+
+<div class="dict-modal-overlay" id="promptModal" hidden>
+    <div class="dict-modal" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
+        <div class="dict-modal-head">
+            <h3 id="promptTitle">输入</h3>
+            <button class="dict-icon-btn" id="btnPromptClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <form id="promptForm">
+            <label class="dict-modal-label" id="promptLabel" for="inpPrompt">key</label>
+            <input class="dict-input" id="inpPrompt" type="text" maxlength="1024" autocomplete="off">
+            <div class="dict-modal-actions">
+                <button class="dict-btn" type="button" id="btnPromptCancel">取消</button>
+                <button class="dict-btn primary" type="submit" id="btnPromptOk">确定</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="dict-modal-overlay" id="confirmModal" hidden>
+    <div class="dict-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="dict-modal-head">
+            <h3 id="confirmTitle">确认</h3>
+            <button class="dict-icon-btn" id="btnConfirmClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="dict-modal-message" id="confirmMessage"></p>
+        <div class="dict-modal-actions">
+            <button class="dict-btn" type="button" id="btnConfirmCancel">取消</button>
+            <button class="dict-btn danger" type="button" id="btnConfirmOk">确定</button>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/dict.js"></script>
+</body>
+</html>
