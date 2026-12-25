@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CSV 编辑器 | Duck Rush</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <link rel="stylesheet" href="../css/csv.css">
     <link rel="stylesheet" href="../css/dir-panel.css">
     <script>
@@ -18,16 +19,7 @@
 </head>
 <body>
 <div class="csv-app" id="csvApp">
-    <header class="csv-topbar">
-        <span class="csv-brand">📊 CSV 编辑器</span>
-        <span class="csv-filename" id="csvFileName">未打开文件</span>
-        <span class="spacer"></span>
-        <span class="csv-badge ok" id="csvDirty" hidden>未保存</span>
-        <button class="csv-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
-        <button class="csv-btn" id="btnNew" type="button">＋ 新建</button>
-        <button class="csv-btn" id="btnExport" type="button">⬇ 导出</button>
-        <button class="csv-btn primary" id="btnSave" type="button">💾 保存</button>
-    </header>
+    <div id="csvTopbar"></div>
 
     <div class="csv-banner" id="csvBanner" hidden>
         <span id="csvBannerText"></span>
@@ -142,6 +134,7 @@
 </div>
 
 <script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
 <script src="../js/components/dir-panel.js"></script>
 <script src="../js/csv.js"></script>
 </body>

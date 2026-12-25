@@ -40,40 +40,18 @@ body {
 
 .rs-app { display: flex; flex-direction: column; height: 100vh; }
 
-.rs-topbar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 10px 16px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: #fff;
-}
-.rs-brand { font-size: 16px; font-weight: 700; white-space: nowrap; }
-.rs-lang-badge, .rs-file-name {
-    font-size: 12px;
-    padding: 3px 10px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.18);
-    max-width: 320px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.rs-topbar .spacer { flex: 1; }
-
 .rs-btn {
-    border: 1px solid transparent;
+    border: 1px solid var(--rs-border);
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.16);
-    color: #fff;
+    background: var(--rs-panel);
+    color: var(--rs-text);
     padding: 6px 12px;
     font-size: 13px;
     cursor: pointer;
     white-space: nowrap;
 }
-.rs-btn:hover { background: rgba(255, 255, 255, 0.28); }
-.rs-btn.primary { background: #fff; color: #5b3fd6; font-weight: 600; }
+.rs-btn:hover { background: var(--rs-hover); }
+.rs-btn.primary { background: #fff; color: #5b3fd6; border-color: transparent; font-weight: 600; }
 .rs-btn.primary:hover { background: #f0ecff; }
 .rs-btn.ghost { background: transparent; border-color: var(--rs-border); color: var(--rs-text); }
 .rs-btn.ghost:hover { background: var(--rs-hover); }

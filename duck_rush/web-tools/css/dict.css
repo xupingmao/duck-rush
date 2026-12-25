@@ -55,19 +55,6 @@ body {
 .standalone-only { display: none; }
 body.standalone .standalone-only { display: inline-flex; }
 
-.dict-topbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 16px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: #fff;
-  flex-shrink: 0;
-}
-.dict-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.dict-logo { font-size: 22px; line-height: 1; }
-.dict-brand h1 { margin: 0; font-size: 16px; font-weight: 700; }
-.dict-subtitle { margin: 0; font-size: 12px; opacity: 0.88; }
-.dict-topbar-actions { display: flex; align-items: center; gap: 8px; }
-
 .dict-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   padding: 6px 12px;

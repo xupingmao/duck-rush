@@ -7,6 +7,7 @@
     <title>运行脚本 | Duck Rush</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="../../lib/codemirror/5.65.16/codemirror.css">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <link rel="stylesheet" href="../../css/scripts.css">
     <script>
         (function () {
@@ -20,15 +21,7 @@
 
 <body>
     <div class="rs-app">
-        <header class="rs-topbar">
-            <span class="rs-brand">📜 运行脚本</span>
-            <span class="rs-lang-badge" id="rsLangBadge">JavaScript</span>
-            <span class="rs-file-name" id="rsFileName">未打开文件</span>
-            <span class="spacer"></span>
-            <button class="rs-btn" id="btnNew" type="button">新建</button>
-            <button class="rs-btn" id="btnRefresh" type="button">刷新</button>
-            <button class="rs-btn primary" id="btnSave" type="button">保存</button>
-        </header>
+        <div id="rsTopbar"></div>
 
         <div class="rs-notice" id="rsNotice" hidden></div>
 
@@ -100,6 +93,7 @@
     <script src="../../lib/codemirror/5.65.16/mode-python.js"></script>
     <script src="../../lib/codemirror/5.65.16/mode-lua.js"></script>
     <script src="../../js/cgi-api.js"></script>
+    <script src="../../js/components/topbar.js"></script>
     <script src="../../js/scripts.js"></script>
 </body>
 

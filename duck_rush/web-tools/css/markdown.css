@@ -38,44 +38,6 @@ body {
 
 .md-app { display: flex; flex-direction: column; height: 100vh; }
 
-.md-topbar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 10px 16px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: #fff;
-}
-.md-brand { font-size: 16px; font-weight: 700; white-space: nowrap; }
-.md-filename {
-    font-size: 12px;
-    padding: 3px 10px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.18);
-    max-width: 360px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.md-topbar .spacer { flex: 1; }
-
-.md-btn {
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.16);
-    color: #fff;
-    padding: 6px 12px;
-    font-size: 13px;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.md-btn:hover { background: rgba(255, 255, 255, 0.28); }
-.md-btn.primary { background: #fff; color: #5b3fd6; font-weight: 600; }
-.md-btn.primary:hover { background: #f0ecff; }
-.md-btn.active { background: #fff; color: #5b3fd6; font-weight: 600; }
-.md-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
 .md-notice {
     padding: 10px 16px;
     background: #fff4e5;
@@ -157,23 +119,23 @@ body {
 }
 .md-modal-input:focus { border-color: var(--md-accent); box-shadow: 0 0 0 2px var(--md-accent-soft); }
 .md-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-/* .md-btn 默认按顶部紫色工具栏设计（白字/半透明白底），在白色弹窗里会看不见 */
-.md-modal .md-btn {
+/* .tb-btn 默认按顶部紫色工具栏设计（白字/半透明白底），在白色弹窗里会看不见 */
+.md-modal .tb-btn {
     background: var(--md-hover);
     color: var(--md-text);
     border-color: var(--md-border);
 }
-.md-modal .md-btn:hover {
+.md-modal .tb-btn:hover {
     background: var(--md-accent-soft);
     color: var(--md-accent);
     border-color: var(--md-accent);
 }
-.md-modal .md-btn.primary {
+.md-modal .tb-btn.primary {
     background: var(--md-accent);
     color: #fff;
     border-color: var(--md-accent);
 }
-.md-modal .md-btn.primary:hover { filter: brightness(1.08); }
+.md-modal .tb-btn.primary:hover { filter: brightness(1.08); }
 
 #mdDirPanel { flex: 1; min-height: 0; }
 .md-outline { flex: 1; overflow: auto; padding: 6px; }

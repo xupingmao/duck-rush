@@ -447,6 +447,16 @@
 
     function init() {
         if (global.top === global.self) { document.body.classList.add('standalone'); }
+        new global.Topbar(byId('dictTopbar'), {
+            brand: '📖 字典',
+            items: [
+                { id: 'dictStats', text: '加载中…', variant: 'subtitle' }
+            ],
+            actions: [
+                { id: 'btnTheme', text: '🌙 深色', title: '切换明暗主题', variant: 'ghost', standalone: true },
+                { id: 'btnRefresh', text: '↻ 刷新', title: '刷新数据', variant: 'ghost' }
+            ]
+        });
         els = {
             dictStats: byId('dictStats'), error: byId('dictError'), toast: byId('dictToast'),
             btnTheme: byId('btnTheme'), btnRefresh: byId('btnRefresh'),

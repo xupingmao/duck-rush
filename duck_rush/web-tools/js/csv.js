@@ -685,6 +685,19 @@
 
     function init() {
         if (window.top === window.self) { document.body.classList.add('standalone'); }
+        new global.Topbar(byId('csvTopbar'), {
+            brand: '📊 CSV 编辑器',
+            items: [
+                { id: 'csvFileName', text: '未打开文件' },
+                { id: 'csvDirty', text: '未保存', variant: 'badge', tone: 'warn', hidden: true }
+            ],
+            actions: [
+                { id: 'btnTheme', text: '🌙 深色', title: '切换明暗主题', variant: 'ghost', standalone: true },
+                { id: 'btnNew', text: '＋ 新建' },
+                { id: 'btnExport', text: '⬇ 导出' },
+                { id: 'btnSave', text: '💾 保存', variant: 'primary' }
+            ]
+        });
         els = {
             fileName: byId('csvFileName'), subtitle: byId('csvSubtitle'), banner: byId('csvBanner'),
             bannerText: byId('csvBannerText'), btnBannerRetry: byId('btnBannerRetry'),

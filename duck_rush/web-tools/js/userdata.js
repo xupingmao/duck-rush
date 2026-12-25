@@ -624,6 +624,16 @@
 
     function init() {
         if (global.top === global.self) document.body.classList.add('standalone');
+        new global.Topbar(byId('udTopbar'), {
+            brand: '🗂️ 用户数据管理',
+            items: [
+                { id: 'udRoot', text: '~/.duck-rush/data', title: '数据根目录' }
+            ],
+            actions: [
+                { id: 'btnTheme', text: '🌙 深色', title: '切换明暗主题', variant: 'ghost', standalone: true },
+                { id: 'btnRefresh', text: '↻ 刷新' }
+            ]
+        });
         els = {
             root: byId('udRoot'), banner: byId('udBanner'), bannerText: byId('udBannerText'),
             btnBannerRetry: byId('btnBannerRetry'), btnTheme: byId('btnTheme'),

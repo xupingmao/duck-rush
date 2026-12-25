@@ -119,7 +119,10 @@ test('html wires up the reusable DirPanel component', () => {
     assert.ok(html.includes('js/components/dir-panel.js'));
     assert.ok(html.includes('css/dir-panel.css'));
     assert.ok(html.includes('csv-columns'));
-    assert.ok(css.includes('.csv-topbar'));
+    assert.ok(html.includes('css/topbar.css'));
+    assert.ok(html.includes('js/components/topbar.js'));
+    assert.ok(html.includes('id="csvTopbar"'));
+    assert.ok(!css.includes('.csv-topbar'));
     assert.ok(js.includes('new DirPanel('));
 });
 

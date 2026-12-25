@@ -71,24 +71,6 @@ body {
 .standalone-only { display: none; }
 body.standalone .standalone-only { display: inline-flex; }
 
-.ud-topbar {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  padding: 10px 16px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: #fff;
-}
-.ud-brand { font-size: 16px; font-weight: 700; white-space: nowrap; }
-.ud-root {
-  font-size: 12px; padding: 3px 10px; border-radius: 12px;
-  background: rgba(255, 255, 255, 0.18);
-  max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.ud-topbar .spacer { flex: 1; }
-.ud-topbar .ud-btn {
-  border-color: transparent; background: rgba(255, 255, 255, 0.16); color: #fff;
-}
-.ud-topbar .ud-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.28); border-color: transparent; }
-
 .ud-banner {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 16px; background: var(--ud-fail-bg); color: var(--ud-danger);

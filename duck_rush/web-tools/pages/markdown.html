@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Markdown 工具 | Duck Rush</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <link rel="stylesheet" href="../css/markdown.css">
     <link rel="stylesheet" href="../css/dir-panel.css">
     <script>
@@ -18,16 +19,8 @@
 </head>
 <body>
 <div class="md-app" id="mdApp">
-    <header class="md-topbar">
-        <span class="md-brand">📝 Markdown</span>
-        <span class="md-filename" id="mdFileName">未打开文件</span>
-        <span class="spacer"></span>
-        <button class="md-btn" id="btnEdit" type="button">编辑</button>
-        <button class="md-btn active" id="btnPreview" type="button">预览</button>
-        <button class="md-btn" id="btnUpload" type="button">上传附件</button>
-        <button class="md-btn primary" id="btnSave" type="button">保存</button>
-        <input type="file" id="fileUpload" multiple hidden>
-    </header>
+    <div id="mdTopbar"></div>
+    <input type="file" id="fileUpload" multiple hidden>
 
     <div class="md-notice" id="mdNotice" hidden></div>
 
@@ -64,8 +57,8 @@
             <div class="md-modal-title" id="mdNameModalTitle">名称</div>
             <input type="text" class="md-modal-input" id="mdNameInput" autocomplete="off" spellcheck="false">
             <div class="md-modal-actions">
-                <button class="md-btn" id="mdNameCancel" type="button">取消</button>
-                <button class="md-btn primary" id="mdNameOk" type="button">确定</button>
+                <button class="tb-btn" id="mdNameCancel" type="button">取消</button>
+                <button class="tb-btn primary" id="mdNameOk" type="button">确定</button>
             </div>
         </div>
     </div>
@@ -74,6 +67,7 @@
 <script src="../lib/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="../lib/markdown-it-task-lists/2.1.1/markdown-it-task-lists.min.js"></script>
 <script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
 <script src="../js/components/dir-panel.js"></script>
 <script src="../js/markdown.js"></script>
 </body>

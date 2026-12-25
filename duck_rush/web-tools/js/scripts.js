@@ -51,6 +51,19 @@
     var cfg = LANGS[lang];
     var isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
 
+    new window.Topbar(document.getElementById("rsTopbar"), {
+        brand: "📜 运行脚本",
+        items: [
+            { id: "rsLangBadge", text: cfg.name },
+            { id: "rsFileName", text: "未打开文件" }
+        ],
+        actions: [
+            { id: "btnNew", text: "新建" },
+            { id: "btnRefresh", text: "刷新" },
+            { id: "btnSave", text: "保存", variant: "primary" }
+        ]
+    });
+
     var dom = {
         langBadge: document.getElementById("rsLangBadge"),
         fileName: document.getElementById("rsFileName"),

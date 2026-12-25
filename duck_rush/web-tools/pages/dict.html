@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>字典 | Duck Rush</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <link rel="stylesheet" href="../css/dict.css">
     <script>
         (function () {
@@ -17,19 +18,7 @@
 </head>
 <body>
 <div class="dict-app">
-    <header class="dict-topbar">
-        <div class="dict-brand">
-            <span class="dict-logo">📖</span>
-            <div>
-                <h1>字典</h1>
-                <p class="dict-subtitle" id="dictStats">加载中…</p>
-            </div>
-        </div>
-        <div class="dict-topbar-actions">
-            <button class="dict-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
-            <button class="dict-btn ghost" id="btnRefresh" type="button" title="刷新数据">↻ 刷新</button>
-        </div>
-    </header>
+    <div id="dictTopbar"></div>
 
     <div class="dict-error" id="dictError" hidden role="alert"></div>
 
@@ -122,6 +111,7 @@
 </div>
 
 <script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
 <script src="../js/dict.js"></script>
 </body>
 </html>

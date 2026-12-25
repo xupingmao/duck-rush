@@ -409,6 +409,19 @@
             return;
         }
 
+        new global.Topbar(document.getElementById('mdTopbar'), {
+            brand: '📝 Markdown',
+            items: [
+                { id: 'mdFileName', text: '未打开文件' }
+            ],
+            actions: [
+                { id: 'btnEdit', text: '编辑' },
+                { id: 'btnPreview', text: '预览', variant: 'active' },
+                { id: 'btnUpload', text: '上传附件' },
+                { id: 'btnSave', text: '保存', variant: 'primary' }
+            ]
+        });
+
         var $ = function (id) { return document.getElementById(id); };
         var notice = $('mdNotice');
         var isFileMode = window.location.protocol === 'file:';

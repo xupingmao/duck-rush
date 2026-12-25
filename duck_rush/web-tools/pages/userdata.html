@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>用户数据管理 | Duck Rush</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <link rel="stylesheet" href="../css/userdata.css">
     <script>
         (function () {
@@ -17,13 +18,7 @@
 </head>
 <body>
 <div class="ud-app" id="udApp">
-    <header class="ud-topbar">
-        <span class="ud-brand">🗂️ 用户数据管理</span>
-        <span class="ud-root" id="udRoot" title="数据根目录">~/.duck-rush/data</span>
-        <span class="spacer"></span>
-        <button class="ud-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
-        <button class="ud-btn" id="btnRefresh" type="button">↻ 刷新</button>
-    </header>
+    <div id="udTopbar"></div>
 
     <div class="ud-banner" id="udBanner" hidden>
         <span id="udBannerText"></span>
@@ -179,6 +174,7 @@
 </div>
 
 <script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
 <script src="../js/userdata.js"></script>
 </body>
 </html>

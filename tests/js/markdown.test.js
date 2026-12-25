@@ -199,6 +199,8 @@ const pageHtml = fs.readFileSync(path.resolve(PROJECT_ROOT, 'duck_rush/web-tools
 assert(pageHtml.includes('id="mdNameModal"') && pageHtml.includes('id="mdNameInput"'), '页面提供内置名称输入弹窗');
 assert(pageHtml.includes('id="mdDirPanel"'), '页面提供可复用目录栏挂载点');
 assert(pageHtml.includes('js/components/dir-panel.js'), '页面加载 DirPanel 组件');
+assert(pageHtml.includes('id="mdTopbar"') && pageHtml.includes('css/topbar.css') &&
+    pageHtml.includes('js/components/topbar.js'), '页面接入 Topbar 组件');
 assert(jsSource.includes('/api/wsgi/md_asset.py?') && jsSource.includes('md-image-error'),
     '图片加载失败时回退 WSGI 附件接口并给出错误提示');
 

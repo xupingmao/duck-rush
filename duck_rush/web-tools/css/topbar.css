@@ -1,0 +1,120 @@
+/* ============================================================
+ * topbar.css — 可复用的顶部工具栏组件样式（基于 Markdown 编辑器 md-topbar）
+ * 宿主可通过 --tb-* 变量覆盖配色，支持深浅主题
+ * ============================================================ */
+
+:root {
+  --tb-bg-start: #667eea;
+  --tb-bg-end: #764ba2;
+  --tb-fg: #ffffff;
+  --tb-chip-bg: rgba(255, 255, 255, 0.18);
+  --tb-btn-bg: rgba(255, 255, 255, 0.16);
+  --tb-btn-hover: rgba(255, 255, 255, 0.28);
+  --tb-btn-strong-bg: #ffffff;
+  --tb-btn-strong-fg: #5b3fd6;
+  --tb-btn-strong-hover: #f0ecff;
+  --tb-ghost-border: rgba(255, 255, 255, 0.32);
+  --tb-ghost-hover: rgba(255, 255, 255, 0.16);
+  --tb-badge-warn-bg: #fff4e5;
+  --tb-badge-warn-fg: #8a4b00;
+  --tb-focus: #ffffff;
+}
+
+.tb-root {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  padding: 10px 16px;
+  background: linear-gradient(135deg, var(--tb-bg-start) 0%, var(--tb-bg-end) 100%);
+  color: var(--tb-fg);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+}
+
+.tb-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tb-brand { font-size: 16px; font-weight: 700; white-space: nowrap; }
+
+.tb-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--tb-chip-bg);
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-subtitle {
+  font-size: 12px;
+  opacity: 0.88;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-text { font-size: 12px; white-space: nowrap; }
+
+.tb-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tb-badge.warn { background: var(--tb-badge-warn-bg); color: var(--tb-badge-warn-fg); }
+
+.tb-spacer { flex: 1; min-width: 0; }
+.tb-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--tb-btn-bg);
+  color: var(--tb-fg);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.tb-btn:hover:not(:disabled) { background: var(--tb-btn-hover); }
+.tb-btn:focus-visible { outline: 2px solid var(--tb-focus); outline-offset: 1px; }
+.tb-btn.primary, .tb-btn.active {
+  background: var(--tb-btn-strong-bg);
+  color: var(--tb-btn-strong-fg);
+  font-weight: 600;
+}
+.tb-btn.primary:hover:not(:disabled), .tb-btn.active:hover:not(:disabled) {
+  background: var(--tb-btn-strong-hover);
+}
+.tb-btn.ghost {
+  background: transparent;
+  border-color: var(--tb-ghost-border);
+  color: var(--tb-fg);
+}
+.tb-btn.ghost:hover:not(:disabled) { background: var(--tb-ghost-hover); }
+.tb-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 独立打开页面时才显示的主题切换按钮（工具中心 iframe 内由外壳统一切换） */
+.tb-root .standalone-only { display: none; }
+body.standalone .tb-root .standalone-only { display: inline-flex; }
+
+.tb-root [hidden] { display: none !important; }
