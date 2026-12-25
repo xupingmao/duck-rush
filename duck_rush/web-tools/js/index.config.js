@@ -269,6 +269,13 @@ const menuConfig = [
         description: "查看与动态调整 HTTP 服务器的 WSGI worker 池：槽位状态、缓存统计、空闲回收、重启与运行参数配置，与 duck-pool CLI 共用后端。需要以 HTTP 模式启动。"
     },
     {
+        id: "csv-editor",
+        name: "CSV 编辑器",
+        icon: "📊",
+        url: "pages/csv.html",
+        description: "查看与编辑本机 CSV / TSV 文件：单元格编辑、行列增删、编码与分隔符识别、搜索过滤与导出，与 duck-csv CLI 共用后端。需要以 HTTP 模式启动。"
+    },
+    {
         id: "settings",
         name: "设置",
         "tabs": [

@@ -124,17 +124,6 @@ body {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.md-icon-btn {
-    border: 1px solid var(--md-border);
-    background: var(--md-hover);
-    color: var(--md-text);
-    border-radius: 5px;
-    padding: 2px 7px;
-    font-size: 13px;
-    cursor: pointer;
-}
-.md-icon-btn:hover { color: var(--md-accent); border-color: var(--md-accent); }
-
 /* 新建文件/文件夹的名称输入弹窗（替代会被嵌入式预览屏蔽的 window.prompt） */
 .md-modal {
     position: fixed;
@@ -186,18 +175,8 @@ body {
 }
 .md-modal .md-btn.primary:hover { filter: brightness(1.08); }
 
-.md-dir-list, .md-outline { flex: 1; overflow: auto; padding: 6px; }
-.md-dir-item {
-    padding: 6px 9px;
-    border-radius: 6px;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.md-dir-item:hover { background: var(--md-hover); }
-.md-dir-item.active { background: var(--md-accent-soft); color: var(--md-accent); font-weight: 600; }
-.md-dir-item.is-dir { color: var(--md-text); }
+#mdDirPanel { flex: 1; min-height: 0; }
+.md-outline { flex: 1; overflow: auto; padding: 6px; }
 
 .md-editor-pane { flex: 1; min-height: 0; position: relative; }
 #mdEditor {

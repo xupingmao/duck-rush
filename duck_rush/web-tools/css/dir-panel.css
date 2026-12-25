@@ -1,0 +1,92 @@
+/* ============================================================
+ * dir-panel.css — 可复用的左侧文件目录栏组件样式
+ * 与 duck-markdown 三栏布局保持一致，支持深浅主题与宿主变量覆盖
+ * ============================================================ */
+
+:root {
+  --dp-surface: #ffffff;
+  --dp-text: #24292f;
+  --dp-dim: #6b7280;
+  --dp-border: #e3e7ef;
+  --dp-accent: #6d4bff;
+  --dp-accent-soft: #f1eeff;
+  --dp-hover: #f5f6fb;
+}
+
+:root[data-theme="dark"] {
+  --dp-surface: #1b1e2a;
+  --dp-text: #e7e9ee;
+  --dp-dim: #9aa0ad;
+  --dp-border: #2c3142;
+  --dp-accent: #9d86ff;
+  --dp-accent-soft: #2b2547;
+  --dp-hover: #252a38;
+}
+
+.dp-root {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  height: 100%;
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
+.dp-header, .dp-path-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--dp-border);
+  flex-shrink: 0;
+}
+.dp-header { font-weight: 600; gap: 4px; }
+.dp-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-path-row { font-weight: 400; }
+.dp-path {
+  font-weight: 400; color: var(--dp-dim); font-size: 11px;
+  display: block; width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dp-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  width: 26px; height: 26px; padding: 0;
+  border: 1px solid var(--dp-border);
+  background: var(--dp-hover);
+  color: var(--dp-dim);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.dp-icon-btn:hover { color: var(--dp-accent); border-color: var(--dp-accent); background: var(--dp-accent-soft); }
+.dp-icon-btn:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 1px; }
+
+.dp-icon, .dp-item-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0; width: 16px; height: 16px;
+  line-height: 1; font-size: 13px;
+  color: var(--dp-dim);
+}
+.dp-icon-btn:hover .dp-icon { color: var(--dp-accent); }
+.dp-svg { display: block; width: 16px; height: 16px; }
+
+.dp-list { flex: 1; overflow: auto; padding: 6px; }
+.dp-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+.dp-item-name {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dp-item:hover { background: var(--dp-hover); }
+.dp-item:hover .dp-item-icon { color: var(--dp-text); }
+.dp-item.active { background: var(--dp-accent-soft); color: var(--dp-accent); font-weight: 600; }
+.dp-item.active .dp-item-icon { color: var(--dp-accent); }
+.dp-item.is-dir { color: var(--dp-text); }
+.dp-item.is-dir .dp-item-icon { color: var(--dp-accent); }
+.dp-parent { color: var(--dp-dim); }
+.dp-parent .dp-item-icon { color: var(--dp-dim); }
+.dp-empty { color: var(--dp-dim); text-align: center; padding: 18px 8px; font-size: 12px; }

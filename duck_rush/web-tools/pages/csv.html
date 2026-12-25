@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSV 编辑器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/csv.css">
+    <link rel="stylesheet" href="../css/dir-panel.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="csv-app" id="csvApp">
+    <header class="csv-topbar">
+        <span class="csv-brand">📊 CSV 编辑器</span>
+        <span class="csv-filename" id="csvFileName">未打开文件</span>
+        <span class="spacer"></span>
+        <span class="csv-badge ok" id="csvDirty" hidden>未保存</span>
+        <button class="csv-btn ghost standalone-only" id="btnTheme" type="button" title="切换明暗主题">🌙 深色</button>
+        <button class="csv-btn" id="btnNew" type="button">＋ 新建</button>
+        <button class="csv-btn" id="btnExport" type="button">⬇ 导出</button>
+        <button class="csv-btn primary" id="btnSave" type="button">💾 保存</button>
+    </header>
+
+    <div class="csv-banner" id="csvBanner" hidden>
+        <span id="csvBannerText"></span>
+        <button class="csv-btn small" id="btnBannerRetry" type="button">重试</button>
+    </div>
+
+    <div class="csv-columns">
+        <!-- 左：文件目录 -->
+        <aside class="csv-panel csv-sidebar">
+            <div id="csvDirPanel"></div>
+        </aside>
+
+        <!-- 右：打开选项与表格编辑 -->
+        <main class="csv-panel csv-main">
+            <div class="csv-main-body">
+                <section class="csv-card" aria-label="打开文件">
+                    <div class="csv-card-head">
+                        <h2>打开文件</h2>
+                        <span class="csv-meta" id="csvSubtitle">查看与编辑本机 CSV / TSV 文件，与 duck-csv CLI 共用核心</span>
+                    </div>
+                    <div class="csv-toolbar">
+                        <label class="csv-field grow">
+                            <span>文件路径（.csv / .tsv）</span>
+                            <input class="csv-input" id="inpPath" type="text" placeholder="输入绝对路径，或从左侧目录选择">
+                        </label>
+                        <button class="csv-btn primary" id="btnOpen" type="button">打开</button>
+                        <label class="csv-field">
+                            <span>编码</span>
+                            <select class="csv-select" id="selEncoding">
+                                <option value="auto">自动检测</option>
+                                <option value="utf-8">UTF-8</option>
+                                <option value="utf-8-sig">UTF-8 (BOM / Excel)</option>
+                                <option value="gb18030">GB18030</option>
+                                <option value="gbk">GBK</option>
+                                <option value="latin-1">Latin-1</option>
+                            </select>
+                        </label>
+                        <label class="csv-field">
+                            <span>分隔符</span>
+                            <select class="csv-select" id="selDelimiter">
+                                <option value="auto">自动检测</option>
+                                <option value=",">逗号 ,</option>
+                                <option value=";">分号 ;</option>
+                                <option value="&#9;">制表符 Tab</option>
+                                <option value="|">竖线 |</option>
+                            </select>
+                        </label>
+                        <label class="csv-check"><input type="checkbox" id="chkHeader" checked> 首行为表头</label>
+                    </div>
+                </section>
+
+                <section class="csv-card" aria-label="表格编辑">
+                    <div class="csv-card-head">
+                        <h2>数据表格 <span class="csv-meta" id="tableMeta">尚未打开</span></h2>
+                        <div class="csv-inline">
+                            <input class="csv-input" id="inpSearch" type="search" placeholder="搜索单元格…" style="width: 200px;">
+                            <span class="csv-meta" id="searchMeta"></span>
+                        </div>
+                    </div>
+                    <div class="csv-editbar" style="margin-bottom: 12px;">
+                        <label class="csv-field">
+                            <span>单元格宽度</span>
+                            <select class="csv-select" id="selColWidth" title="固定每列宽度（字符数）">
+                                <option value="10">10 字符</option>
+                                <option value="20" selected>20 字符</option>
+                                <option value="30">30 字符</option>
+                            </select>
+                        </label>
+                        <button class="csv-btn small" id="btnAddRow" type="button">＋ 插入行</button>
+                        <button class="csv-btn small danger" id="btnDelRow" type="button">－ 删除行</button>
+                        <button class="csv-btn small" id="btnAddCol" type="button">＋ 插入列</button>
+                        <button class="csv-btn small danger" id="btnDelCol" type="button">－ 删除列</button>
+                        <button class="csv-btn small" id="btnRenameCol" type="button">✎ 重命名列</button>
+                        <span style="flex: 1;"></span>
+                        <button class="csv-btn small" id="btnUndo" type="button">↶ 撤销</button>
+                        <button class="csv-btn small" id="btnRedo" type="button">↷ 重做</button>
+                        <span class="csv-meta">双击单元格编辑 · Enter 确认 · Esc 取消</span>
+                    </div>
+                    <div class="csv-table-wrap" id="tableWrap">
+                        <div class="csv-empty" id="csvEmpty">请输入 CSV 文件路径并点击「打开」，或从左侧目录选择文件</div>
+                        <table class="csv-table" id="csvTable" hidden></table>
+                    </div>
+                </section>
+            </div>
+            <div class="csv-statusbar">
+                <span id="statusLeft">就绪</span>
+                <span id="statusRight">仅本机访问 · 文件上限 10 MB</span>
+            </div>
+        </main>
+    </div>
+</div>
+
+<div class="csv-toast" id="csvToast" hidden role="status"></div>
+
+<div class="csv-modal" id="promptModal" hidden>
+    <div class="csv-modal-box">
+        <div class="csv-modal-head">
+            <h3 id="promptTitle">输入</h3>
+            <button class="csv-btn small" id="btnPromptClose" type="button">✕</button>
+        </div>
+        <div class="csv-modal-body">
+            <label class="csv-field">
+                <span id="promptLabel">内容</span>
+                <input class="csv-input" id="inpPrompt" type="text">
+            </label>
+        </div>
+        <div class="csv-modal-foot">
+            <button class="csv-btn small" id="btnPromptCancel" type="button">取消</button>
+            <button class="csv-btn small primary" id="btnPromptOk" type="button">确定</button>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/dir-panel.js"></script>
+<script src="../js/csv.js"></script>
+</body>
+</html>

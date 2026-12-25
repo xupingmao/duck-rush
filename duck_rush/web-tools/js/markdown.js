@@ -412,6 +412,7 @@
         var $ = function (id) { return document.getElementById(id); };
         var notice = $('mdNotice');
         var isFileMode = window.location.protocol === 'file:';
+        var dirPanel = null;
 
         var state = {
             dir: '',
@@ -481,45 +482,19 @@
         }
 
         function browse(dir, keepFile) {
-            apiRequest('/api/md/browse', { dir: dir || '' }).then(function (data) {
+            var keep = !!keepFile;
+            if (!dirPanel) { return Promise.resolve(null); }
+            dirPanel.setActive(state.mdPath);
+            return dirPanel.browse(dir).then(function (data) {
+                if (!data) { return null; }
                 // 主动切换目录时关闭旧文档，让 URL 与界面显示的资源保持一致
-                if (!keepFile) {
+                if (!keep) {
                     closeFile();
                 }
                 state.dir = data.dir;
-                renderDir(data);
+                dirPanel.setActive(state.mdPath);
                 setUrlState();
-            }).catch(function (e) { setStatus(e.message, true); });
-        }
-
-        function renderDir(data) {
-            document.getElementById('mdDirPath').textContent = data.dir;
-            var list = document.getElementById('mdDirList');
-            list.innerHTML = '';
-
-            var parentItem = document.createElement('div');
-            parentItem.className = 'md-dir-item';
-            parentItem.textContent = '↖  ..  上一级';
-            parentItem.addEventListener('click', function () {
-                browse(data.dir.replace(/[\\/][^\\/]*$/, ''));
-            });
-            list.appendChild(parentItem);
-
-            data.entries.forEach(function (entry) {
-                var item = document.createElement('div');
-                item.className = 'md-dir-item ' + (entry.isDir ? 'is-dir' : 'is-file') +
-                    (entry.path === state.mdPath ? ' active' : '');
-                var icon = entry.isDir ? '📁 ' : (entry.isImage ? '🖼️ ' : (entry.isMd ? '📄 ' : '📃 '));
-                item.textContent = icon + entry.name;
-                item.title = entry.path;
-                item.addEventListener('click', function () {
-                    if (entry.isDir) {
-                        browse(entry.path);
-                    } else {
-                        openFile(entry.path);
-                    }
-                });
-                list.appendChild(item);
+                return data;
             });
         }
 
@@ -785,12 +760,16 @@
             return;
         }
 
-        document.getElementById('btnDirRefresh').addEventListener('click', function () { browse(state.dir, true); });
-        document.getElementById('btnDirUp').addEventListener('click', function () {
-            browse(state.dir.replace(/[\\/][^\\/]*$/, ''));
+        dirPanel = new window.DirPanel($('mdDirPanel'), {
+            autoLoad: false,
+            activePath: state.mdPath,
+            list: function (dir) { return apiRequest('/api/md/browse', { dir: dir || '' }); },
+            emptyText: '该目录下没有文件'
         });
-        document.getElementById('btnNewFile').addEventListener('click', createFile);
-        document.getElementById('btnNewDir').addEventListener('click', createDir);
+        dirPanel.on('open', function (e) { openFile(e.path); });
+        dirPanel.on('newFile', createFile);
+        dirPanel.on('newDir', createDir);
+        dirPanel.on('error', function (e) { setStatus(e.message, true); });
         $('mdNameOk').addEventListener('click', confirmName);
         $('mdNameCancel').addEventListener('click', closeNameModal);
         $('mdNameInput').addEventListener('keydown', function (event) {

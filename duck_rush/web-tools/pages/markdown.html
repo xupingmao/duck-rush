@@ -6,6 +6,7 @@
     <title>Markdown 工具 | Duck Rush</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="../css/markdown.css">
+    <link rel="stylesheet" href="../css/dir-panel.css">
     <script>
         (function () {
             try {
@@ -33,17 +34,7 @@
     <div class="md-columns">
         <!-- 左：目录 -->
         <aside class="md-panel">
-            <div class="md-panel-header">
-                <span>目录</span>
-                <button class="md-icon-btn" id="btnNewFile" type="button" title="新建 Markdown 文件">＋</button>
-                <button class="md-icon-btn" id="btnNewDir" type="button" title="新建文件夹">📁＋</button>
-                <button class="md-icon-btn" id="btnDirUp" type="button" title="上一级">↑</button>
-                <button class="md-icon-btn" id="btnDirRefresh" type="button" title="刷新">↻</button>
-            </div>
-            <div class="md-panel-header" style="font-weight:400;display:block">
-                <span class="path" id="mdDirPath" style="max-width:none;display:block">—</span>
-            </div>
-            <div class="md-dir-list" id="mdDirList"></div>
+            <div id="mdDirPanel"></div>
         </aside>
 
         <!-- 中：正文（默认预览，可切编辑） -->
@@ -83,6 +74,7 @@
 <script src="../lib/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="../lib/markdown-it-task-lists/2.1.1/markdown-it-task-lists.min.js"></script>
 <script src="../js/cgi-api.js"></script>
+<script src="../js/components/dir-panel.js"></script>
 <script src="../js/markdown.js"></script>
 </body>
 </html>
