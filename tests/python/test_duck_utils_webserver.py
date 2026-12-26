@@ -6,6 +6,7 @@
 
 import base64
 import http.client
+from http.server import SimpleHTTPRequestHandler
 import json
 import os
 import socket
@@ -169,6 +170,22 @@ class DuckUtilsWebServerTest(unittest.TestCase):
                 ws.DuckRequestHandler.CUSTOM_ROUTES = saved_routes
                 ws.DuckRequestHandler.CGI_MODULE_RESOLVER = saved_resolver
                 env_patch.stop()
+
+    def test_client_disconnect_is_swallowed(self) -> None:
+        """浏览器取消导航导致写响应失败时，不应向 socketserver 抛异常打印栈。"""
+        for exc in (
+            ConnectionAbortedError(10053, "software caused connection abort"),
+            ConnectionResetError(10054, "connection reset by peer"),
+            BrokenPipeError(32, "broken pipe"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                handler = ws.DuckRequestHandler.__new__(ws.DuckRequestHandler)
+                handler.close_connection = False
+                with mock.patch.object(
+                    SimpleHTTPRequestHandler, "handle_one_request", side_effect=exc
+                ):
+                    handler.handle_one_request()
+                self.assertTrue(handler.close_connection)
 
 
 if __name__ == "__main__":

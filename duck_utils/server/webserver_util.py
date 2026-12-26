@@ -296,6 +296,20 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         Dict[str, Callable[[Any, str, Dict[str, str], bytes], Tuple[int, Any]]]
     ] = {}
 
+    def handle_one_request(self) -> None:
+        """统一兜住客户端提前断开连接的异常，避免污染服务器日志。
+
+        浏览器取消导航、刷新或预加载页面时会在响应体写完前关闭 socket，
+        Windows 上表现为 ConnectionAbortedError [WinError 10053]（也可能是
+        ConnectionResetError / BrokenPipeError）。这类异常无需向上抛给
+        socketserver 打印整段 traceback，直接结束当前连接即可。
+        """
+        try:
+            super().handle_one_request()
+        except ConnectionError as e:
+            log.debug("客户端已断开连接: %s", e)
+            self.close_connection = True
+
     def send_error(
         self,
         code: int,
@@ -610,18 +624,14 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             status, headers, output = self._invoke_cgi(
                 cgi_module, path, parsed.query, method, body
             )
-        try:
-            self.send_response(status)
-            for key, value in headers.items():
-                if key.lower() not in ("status", "content-length"):
-                    self.send_header(key, value)
-            self.send_header("Content-Length", str(len(output)))
-            self.end_headers()
-            if output:
-                self.wfile.write(output)
-        except ConnectionError as e:
-            # 浏览器取消导航/刷新时连接已断，不能再写响应，否则二次抛错污染日志。
-            log.debug("客户端已断开连接: %s", e)
+        self.send_response(status)
+        for key, value in headers.items():
+            if key.lower() not in ("status", "content-length"):
+                self.send_header(key, value)
+        self.send_header("Content-Length", str(len(output)))
+        self.end_headers()
+        if output:
+            self.wfile.write(output)
         return True
 
     # ── 响应辅助 ──────────────────────────────
