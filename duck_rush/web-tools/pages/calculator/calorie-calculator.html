@@ -6,6 +6,8 @@
     <meta name="tool-name" content="卡路里计算器">
     <meta name="tool-description" content="用于计算食物热量的工具，帮助您管理和控制饮食。">
     <title>卡路里计算器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <style>
         :root {
             --primary: #667eea;
@@ -32,34 +34,22 @@
             color: var(--text);
             background: #eef1f6;
             min-height: 100vh;
-            padding: 14px;
+
         }
 
         .container {
             max-width: none;
             margin: 0;
             background: #fff;
-            border-radius: 12px;
-            box-shadow: 0 8px 32px rgba(15, 23, 42, 0.08);
-            overflow: hidden;
-        }
 
-        header {
-            background: var(--header-bg);
-            color: #fff;
-            padding: 14px 20px;
+
+            overflow: hidden;
         }
 
         header h1 {
             font-size: 1.15rem;
             font-weight: 700;
             letter-spacing: 0.02em;
-        }
-
-        .header-subtitle {
-            font-size: 0.8rem;
-            opacity: 0.9;
-            margin-top: 2px;
         }
 
         main {
@@ -371,7 +361,7 @@
         }
 
         @media (max-width: 768px) {
-            body { padding: 8px; }
+            body {  }
             main { padding: 14px; }
             .tab-header { gap: 4px; padding: 4px; }
             .tab-item { padding: 8px 10px; font-size: 0.88rem; }
@@ -382,10 +372,7 @@
 </head>
 <body>
     <div class="container">
-        <header>
-            <h1>🔥 热量计算器</h1>
-            <p class="header-subtitle">热量换算 · 基础代谢 · 食物热量</p>
-        </header>
+        <div data-topbar='{"brand":"🔥 热量计算器","items":[{"text":"热量换算 · 基础代谢 · 食物热量","variant":"subtitle"}]}'></div>
 
         <main>
             <!-- 主 Tabs：由本地 js/components/tabs.js 驱动 -->
@@ -482,7 +469,8 @@
         </main>
     </div>
 
-    <script src="../../js/components/tabs.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../js/components/tabs.js"></script>
     <script>
         // 常见食物热量数据 (kcal/100g)
         const foodData = [

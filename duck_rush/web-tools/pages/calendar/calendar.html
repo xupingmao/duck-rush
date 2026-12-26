@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Duck日历</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <link rel="stylesheet" href="../../css/calendar.css">
     <script>
         (function () {
@@ -17,14 +18,7 @@
 </head>
 <body>
     <div class="container">
-        <h1>
-            <span>Duck日历</span>
-            <span class="head-actions">
-                <button id="btn-new" type="button" title="新建日程">＋ 新建日程</button>
-                <button id="btn-theme" type="button" title="切换明暗主题">🌙 深色</button>
-                <button id="btn-refresh" type="button" title="从服务器刷新">↻ 刷新</button>
-            </span>
-        </h1>
+        <div data-topbar='{"brand":"Duck日历","className":"tb-flush","actions":[{"id":"btn-new","text":"＋ 新建日程","title":"新建日程"},{"id":"btn-theme","text":"🌙 深色","title":"切换明暗主题"},{"id":"btn-refresh","text":"↻ 刷新","title":"从服务器刷新"}]}'></div>
 
         <div class="notice" id="notice" role="alert"></div>
 
@@ -133,7 +127,8 @@
         </div>
     </div>
 
-    <script src="../../js/cgi-api.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../js/cgi-api.js"></script>
     <script src="../../js/calendar.js"></script>
 </body>
 </html>

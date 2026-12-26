@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Web工具索引 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -16,36 +18,17 @@
             background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
             color: #333;
             min-height: 100vh;
-            padding: 10px;
+
         }
 
         .container {
             max-width: none;
             margin: 0;
-            min-height: calc(100vh - 20px);
+            min-height: 100vh;
             background: white;
-            border-radius: 8px;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+
+
             overflow: hidden;
-        }
-
-        header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 24px 20px;
-            text-align: center;
-        }
-
-        .header-title {
-            font-size: 1.6rem;
-            font-weight: 700;
-            margin-bottom: 6px;
-            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
-        }
-
-        .header-subtitle {
-            font-size: 0.9rem;
-            opacity: 0.9;
         }
 
         main {
@@ -161,20 +144,12 @@
 
         @media (max-width: 768px) {
             body {
-                padding: 8px;
+
             }
 
             .container {
-                min-height: calc(100vh - 16px);
-                border-radius: 6px;
-            }
+                min-height: 100vh;
 
-            header {
-                padding: 24px 16px;
-            }
-
-            .header-title {
-                font-size: 1.6rem;
             }
 
             main {
@@ -197,15 +172,12 @@
 </head>
 <body>
     <div class="container">
-        <header>
-            <h1 class="header-title">Web工具索引</h1>
-            <p class="header-subtitle">Duck Rush 项目的 Web 工具集合</p>
-        </header>
+        <div data-topbar='{"brand":"🦆 Web工具索引","items":[{"text":"Duck Rush 项目的 Web 工具集合","variant":"subtitle"}]}'></div>
 
         <main>
             <section>
                 <h2 class="section-title">🔧 可用工具</h2>
-                
+
                 <!-- 搜索框 -->
                 <div style="margin-bottom: 20px;">
                     <input 
@@ -229,7 +201,7 @@
                         }
                     </style>
                 </div>
-                
+
                 <div class="tools-grid" id="toolsGrid">
                     <!-- 工具卡片将通过 JavaScript 动态生成 -->
                 </div>
@@ -255,13 +227,14 @@
     </div>
 
     <!-- 先加载配置文件，再加载脚本 -->
-    <script src="../js/index.config.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/index.config.js"></script>
     <script>
         // 动态生成工具卡片
         function generateToolCards(tools = null) {
             const toolsGrid = document.getElementById('toolsGrid');
             toolsGrid.innerHTML = '';
-            
+
             // 如果没有传入筛选后的工具，则使用所有工具
             if (!tools) {
                 tools = [];
@@ -275,38 +248,38 @@
                     }
                 });
             }
-            
+
             // 遍历工具列表，生成卡片
             tools.forEach(item => {
                 const tool = item;
                 const category = item.category;
-                
+
                 const toolCard = document.createElement('div');
                 toolCard.className = 'tool-card';
-                
+
                 toolCard.innerHTML = `
                     <h3 class="tool-title">${category.icon || ''} ${tool.name}</h3>
                     <p class="tool-description">${tool.description || ''}</p>
                     <a href="${tool.url.replace(/^pages\//, '')}" class="tool-link">打开工具</a>
                 `;
-                
+
                 toolsGrid.appendChild(toolCard);
             });
         }
-        
+
         // 搜索功能
         function addSearchFunctionality() {
             const searchBox = document.getElementById('searchBox');
-            
+
             searchBox.addEventListener('input', function() {
                 const searchTerm = this.value.toLowerCase().trim();
-                
+
                 if (!searchTerm) {
                     // 清空搜索时，显示所有工具
                     generateToolCards();
                     return;
                 }
-                
+
                 // 筛选工具
                 const filteredTools = [];
                 menuConfig.forEach(category => {
@@ -345,12 +318,12 @@
                         }
                     }
                 });
-                
+
                 // 生成筛选后的工具卡片
                 generateToolCards(filteredTools);
             });
         }
-        
+
         // 页面加载完成后生成工具卡片和添加搜索功能
         window.addEventListener('DOMContentLoaded', function() {
             generateToolCards();

@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Awesome GitHub 项目导航 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -16,38 +18,17 @@
             background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
             color: #333;
             min-height: 100vh;
-            padding: 10px;
+
         }
 
         .container {
             max-width: none;
             margin: 0;
-            min-height: calc(100vh - 20px);
+            min-height: 100vh;
             background: white;
-            border-radius: 8px;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+
+
             overflow: hidden;
-        }
-
-        header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 32px;
-            text-align: center;
-        }
-
-        .header-title {
-            font-size: 2rem;
-            font-weight: 700;
-            margin-bottom: 8px;
-            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
-        }
-
-        .header-subtitle {
-            font-size: 1.1rem;
-            opacity: 0.9;
-            max-width: 800px;
-            margin: 0 auto;
         }
 
         main {
@@ -231,19 +212,11 @@
 
         @media (max-width: 768px) {
             body {
-                padding: 8px;
+
             }
 
             .container {
-                min-height: calc(100vh - 16px);
-            }
-
-            header {
-                padding: 24px;
-            }
-
-            .header-title {
-                font-size: 1.6rem;
+                min-height: 100vh;
             }
 
             main {
@@ -268,10 +241,7 @@
 </head>
 <body>
     <div class="container">
-        <header>
-            <h1 class="header-title">Awesome GitHub 项目导航</h1>
-            <p class="header-subtitle">收集和整理 GitHub 上各种优质的 awesome 项目，帮助你发现更多有价值的开源资源</p>
-        </header>
+        <div data-topbar='{"brand":"Awesome GitHub 项目导航","items":[{"text":"收集和整理 GitHub 上各种优质的 awesome 项目，帮助你发现更多有价值的开源资源","variant":"subtitle"}]}'></div>
 
         <main>
             <section class="search-section">
@@ -285,7 +255,8 @@
         </main>
     </div>
 
-    <script src="../../js/awesome-projects.config.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../js/awesome-projects.config.js"></script>
     <script>
         // DOM 元素
         const searchInput = document.getElementById('searchInput');
@@ -308,27 +279,27 @@
         // 生成项目卡片
         function generateProjectCards() {
             categoriesContainer.innerHTML = '';
-            
+
             // 从配置中加载分类和项目
             awesomeProjectsConfig.categories.forEach(category => {
                 const categorySection = document.createElement('section');
                 categorySection.className = 'category-section';
                 categorySection.id = category.id;
-                
+
                 const categoryTitle = document.createElement('h2');
                 categoryTitle.className = 'category-title';
                 categoryTitle.textContent = category.name;
                 categorySection.appendChild(categoryTitle);
-                
+
                 const projectsGrid = document.createElement('div');
                 projectsGrid.className = 'projects-grid';
-                
+
                 // 生成项目卡片
                 category.projects.forEach(project => {
                     const projectCard = document.createElement('div');
                     projectCard.className = 'project-card';
                     projectCard.dataset.id = project.id;
-                    
+
                     projectCard.innerHTML = `
                         <div class="project-header">
                             <h3 class="project-title">${project.name}</h3>
@@ -342,10 +313,10 @@
                             <span>⭐ ${project.stars}</span>
                         </div>
                     `;
-                    
+
                     projectsGrid.appendChild(projectCard);
                 });
-                
+
                 categorySection.appendChild(projectsGrid);
                 categoriesContainer.appendChild(categorySection);
             });
@@ -355,14 +326,14 @@
         function searchProjects() {
             const searchTerm = searchInput.value.toLowerCase().trim();
             const projectCards = document.querySelectorAll('.project-card');
-            
+
             projectCards.forEach(card => {
                 const title = card.querySelector('.project-title').textContent.toLowerCase();
                 const description = card.querySelector('.project-description').textContent.toLowerCase();
                 const topics = Array.from(card.querySelectorAll('.topic-tag')).map(tag => tag.textContent.toLowerCase()).join(' ');
-                
+
                 const matches = title.includes(searchTerm) || description.includes(searchTerm) || topics.includes(searchTerm);
-                
+
                 card.style.display = matches ? 'block' : 'none';
             });
         }

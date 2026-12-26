@@ -6,6 +6,8 @@
     <meta name="tool-name" content="LocalStorage管理器">
     <meta name="tool-description" content="用于管理浏览器LocalStorage数据的工具，支持添加、编辑、删除、清空和导入/导出操作。">
     <title>LocalStorage管理器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -18,36 +20,13 @@
             background: #eef1f6;
             color: #333;
             min-height: 100vh;
-            padding: 14px;
         }
 
         .container {
             max-width: none;
             margin: 0;
             background: white;
-            border-radius: 12px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
             overflow: hidden;
-        }
-
-        header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            text-align: left;
-        }
-        }
-
-        .header-title {
-            font-size: 1.15rem;
-            font-weight: 700;
-            margin-bottom: 2px;
-            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
-        }
-
-        .header-subtitle {
-            font-size: 0.8rem;
-            opacity: 0.9;
         }
 
         main {
@@ -287,23 +266,11 @@
         /* 响应式设计 */
         @media (max-width: 768px) {
             body {
-            min-height: 100vh;
-                padding: 14px;
+                min-height: 100vh;
             }
 
             .container {
-                border-radius: 8px;
-            
-            overflow: hidden;
-
-            header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-                padding: 12px 16px;
-            }
-
-            .header-title {
-                font-size: 1.15rem;
+                overflow: hidden;
             }
 
             main {
@@ -364,10 +331,7 @@
 </head>
 <body>
     <div class="container">
-        <header>
-            <h1 class="header-title">LocalStorage管理器</h1>
-            <p class="header-subtitle">管理浏览器LocalStorage数据</p>
-        </header>
+        <div data-topbar='{"brand":"LocalStorage管理器","items":[{"text":"管理浏览器LocalStorage数据","variant":"subtitle"}]}'></div>
 
         <main>
             <!-- 操作按钮区域 -->
@@ -421,7 +385,8 @@
         </footer>
     </div>
 
-    <script>
+<script src="../js/components/topbar.js"></script>
+<script>
         // DOM元素
         const addBtn = document.getElementById('add-btn');
         const clearBtn = document.getElementById('clear-btn');
@@ -448,20 +413,20 @@
         function renderData() {
             // 清空列表
             dataList.innerHTML = '';
-            
+
             // 检查LocalStorage是否为空
             if (localStorage.length === 0) {
                 emptyState.style.display = 'block';
                 return;
             }
-            
+
             emptyState.style.display = 'none';
-            
+
             // 遍历LocalStorage数据
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
                 let value = localStorage.getItem(key);
-                
+
                 // 尝试格式化JSON值
                 try {
                     const parsedValue = JSON.parse(value);
@@ -469,7 +434,7 @@
                 } catch (e) {
                     // 非JSON值保持原样
                 }
-                
+
                 // 创建数据项
                 const dataItem = document.createElement('div');
                 dataItem.className = 'data-item';
@@ -483,7 +448,7 @@
                     </div>
                     <div class="item-value">${escapeHtml(value)}</div>
                 `;
-                
+
                 dataList.appendChild(dataItem);
             }
         }
@@ -524,27 +489,27 @@
         // 保存数据
         dataForm.addEventListener('submit', function(e) {
             e.preventDefault();
-            
+
             const key = keyInput.value.trim();
             const value = valueInput.value;
             const oldKey = editKey.value;
-            
+
             if (!key) {
                 alert('请输入键名');
                 return;
             }
-            
+
             // 如果是编辑且键名已更改，先删除旧键
             if (oldKey && oldKey !== key) {
                 localStorage.removeItem(oldKey);
             }
-            
+
             // 保存数据
             localStorage.setItem(key, value);
             renderData();
             resetForm();
             formSection.style.display = 'none';
-            
+
             if (oldKey) {
                 updateStatus(`已更新键 "${key}"`);
             } else {
@@ -568,12 +533,12 @@
         // 导出数据
         exportBtn.addEventListener('click', function() {
             const data = {};
-            
+
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
                 data[key] = localStorage.getItem(key);
             }
-            
+
             const jsonString = JSON.stringify(data, null, 2);
             const blob = new Blob([jsonString], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -582,7 +547,7 @@
             a.download = `localStorage-export-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
             a.click();
             URL.revokeObjectURL(url);
-            
+
             updateStatus('已导出LocalStorage数据');
         });
 
@@ -594,31 +559,31 @@
         importFile.addEventListener('change', function(e) {
             const file = e.target.files[0];
             if (!file) return;
-            
+
             const reader = new FileReader();
             reader.onload = function(e) {
                 try {
                     const data = JSON.parse(e.target.result);
-                    
+
                     if (typeof data !== 'object' || data === null) {
                         throw new Error('无效的JSON格式');
                     }
-                    
+
                     // 确认是否覆盖现有数据
                     if (localStorage.length > 0 && !confirm('导入数据将覆盖现有LocalStorage数据，确定要继续吗？')) {
                         return;
                     }
-                    
+
                     // 清空现有数据
                     localStorage.clear();
-                    
+
                     // 导入数据
                     let count = 0;
                     for (const [key, value] of Object.entries(data)) {
                         localStorage.setItem(key, value);
                         count++;
                     }
-                    
+
                     renderData();
                     updateStatus(`已成功导入 ${count} 条数据`);
                 } catch (error) {
@@ -631,7 +596,7 @@
                 updateStatus('文件读取失败');
             };
             reader.readAsText(file);
-            
+
             // 重置文件输入
             importFile.value = '';
         });
@@ -640,7 +605,7 @@
         function updateStatus(message) {
             statusEl.textContent = message;
             statusEl.style.display = 'block';
-            
+
             // 3秒后自动隐藏状态信息
             setTimeout(() => {
                 statusEl.style.display = 'none';

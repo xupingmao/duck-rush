@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Emoji 表情选择器</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -26,15 +28,6 @@
         
             overflow: hidden;
 
-                h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
         }
 
         /* 分类导航 */
@@ -173,15 +166,6 @@
             
             overflow: hidden;
 
-                    h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
         }
 
             .category-nav {
@@ -211,7 +195,7 @@
 </head>
 <body>
     <div class="container">
-        <h1>😃 Emoji 表情选择器</h1>
+        <div data-topbar='{"brand":"😃 Emoji 表情选择器","className":"tb-flush"}'></div>
 
         <!-- 搜索框 -->
         <div class="search-container">
@@ -234,6 +218,7 @@
         已复制到剪贴板！
     </div>
 
+    <script src="../js/components/topbar.js"></script>
     <script src="../js/emoji.config.js"></script>
     <script>
         // DOM 元素

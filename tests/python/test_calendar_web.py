@@ -255,7 +255,9 @@ class CalendarCliTest(unittest.TestCase):
         self.assertNotIn("localStorage.setItem", html)
         self.assertIn('id="editor-overlay"', html)
         self.assertIn('id="event-form"', html)
-        self.assertIn('id="btn-new"', html)
+        # 顶栏改为 Topbar 声明式配置，btn-new 等按钮 id 在运行时由组件生成
+        self.assertIn('"btn-new"', html)
+        self.assertIn('js/components/topbar.js', html)
         right_panel = html.split('class="right-panel"', 1)[1].split('</div>\n    </div>', 1)[0]
         self.assertNotIn('id="event-form"', right_panel)
         self.assertNotIn('id="event-title"', right_panel)

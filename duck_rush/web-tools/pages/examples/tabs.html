@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tab组件演示 | Duck Rush</title>
+    <link rel="icon" href="data:,">
     <style>
         * {
             margin: 0;
@@ -17,7 +18,7 @@
             background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
             color: #333;
             min-height: 100vh;
-            padding: 10px;
+
         }
 
         .container {
@@ -249,7 +250,7 @@
         /* 响应式设计 */
         @media (max-width: 768px) {
             body {
-                padding: 10px;
+
             }
 
             .demo-section {
@@ -288,7 +289,7 @@
         <div class="demo-section">
             <h2 class="demo-title">演示1：基本用法</h2>
             <p class="demo-description">通过HTML结构创建Tab，自动初始化，支持基本的切换功能。</p>
-            
+
             <div class="tab-container" id="demo1">
                 <div class="tab-header">
                     <div class="tab-item">Tab 1</div>
@@ -317,7 +318,7 @@
         <div class="demo-section">
             <h2 class="demo-title">演示2：通过JavaScript API操作</h2>
             <p class="demo-description">使用JavaScript API动态添加、删除和管理Tab。</p>
-            
+
             <div class="controls">
                 <button class="btn btn-primary" onclick="addTab()">添加Tab</button>
                 <button class="btn btn-secondary" onclick="removeTab()">删除当前Tab</button>
@@ -325,9 +326,9 @@
                 <button class="btn btn-outline" onclick="activateTab(1)">激活Tab 2</button>
                 <button class="btn btn-outline" onclick="clearTabs()">清空所有Tab</button>
             </div>
-            
+
             <div class="tab-container" id="demo2"></div>
-            
+
             <div class="event-log" id="eventLog">
                 <div class="event-item">
                     <span class="event-time">[初始化]</span>
@@ -341,7 +342,7 @@
         <div class="demo-section">
             <h2 class="demo-title">演示3：自定义样式和事件</h2>
             <p class="demo-description">展示如何自定义Tab样式，以及事件监听功能。</p>
-            
+
             <div class="tab-container" id="demo3">
                 <div class="tab-header">
                     <div class="tab-item">首页</div>
@@ -377,7 +378,7 @@
         <div class="demo-section">
             <h2 class="demo-title">演示4：自动初始化</h2>
             <p class="demo-description">使用data-tab属性自动初始化Tab组件，无需手动创建实例。</p>
-            
+
             <div class="tab-container" data-tab data-tab-options='{"defaultIndex": 1, "animate": true}'>
                 <div class="tab-header">
                     <div class="tab-item">选项A</div>
@@ -402,7 +403,7 @@
 
     <!-- 引入Tab组件 -->
     <script src="../../js/components/tabs.js"></script>
-    
+
     <script>
         // 全局变量
         let demo2Tab;
@@ -482,7 +483,7 @@
             const timeString = now.getHours().toString().padStart(2, '0') + ':' + 
                               now.getMinutes().toString().padStart(2, '0') + ':' + 
                               now.getSeconds().toString().padStart(2, '0');
-            
+
             const eventItem = document.createElement('div');
             eventItem.className = 'event-item';
             eventItem.innerHTML = `
@@ -490,7 +491,7 @@
                 <span class="event-type">${type}</span>
                 <span class="event-data">${message}</span>
             `;
-            
+
             eventLog.appendChild(eventItem);
             eventLog.scrollTop = eventLog.scrollHeight;
 
@@ -503,13 +504,13 @@
         // 页面加载完成后初始化
         document.addEventListener('DOMContentLoaded', function() {
             // 初始化演示1（自动初始化）
-            
+
             // 初始化演示2
             initDemo2();
-            
+
             // 初始化演示3
             initDemo3();
-            
+
             // 演示4会自动初始化
         });
     </script>

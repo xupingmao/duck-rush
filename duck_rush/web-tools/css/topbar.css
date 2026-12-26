@@ -117,4 +117,7 @@
 .tb-root .standalone-only { display: none; }
 body.standalone .tb-root .standalone-only { display: inline-flex; }
 
+/* 容器内带 14px 内边距的页面用负边距让顶栏通栏显示 */
+.tb-root.tb-flush { margin: -14px -14px 16px; }
+
 .tb-root [hidden] { display: none !important; }

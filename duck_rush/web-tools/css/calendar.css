@@ -61,7 +61,7 @@ body {
     min-height: 100vh;
     background: var(--cal-bg);
     color: var(--cal-text);
-    padding: 14px;
+
     font-size: 14px;
     line-height: 1.6;
 }
@@ -70,28 +70,9 @@ body {
     max-width: none;
     background: var(--cal-surface);
     padding: 14px;
-    border-radius: 8px;
-    box-shadow: var(--cal-shadow);
+
+
     overflow: hidden;
-}
-
-.container > h1 {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    padding: 12px 16px;
-    margin: -14px -14px 16px;
-    font-size: 1.15rem;
-    font-weight: 700;
-    text-align: left;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.head-actions {
-    display: flex;
-    gap: 8px;
 }
 
 .head-actions button {

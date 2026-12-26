@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>数学计算器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -16,35 +18,13 @@
             background: #eef1f6;
             color: #333;
             min-height: 100vh;
-            padding: 14px;
         }
 
         .container {
             max-width: none;
             margin: 0;
             background: white;
-            border-radius: 12px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
             overflow: hidden;
-        }
-
-        header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            text-align: left;
-        }
-        }
-
-        .header-title {
-            font-size: 1.15rem;
-            font-weight: 700;
-            margin-bottom: 2px;
-        }
-
-        .header-subtitle {
-            font-size: 0.8rem;
-            opacity: 0.9;
         }
 
         main {
@@ -255,23 +235,11 @@
 
         @media (max-width: 768px) {
             body {
-            min-height: 100vh;
-                padding: 14px;
+                min-height: 100vh;
             }
 
             .container {
-                border-radius: 8px;
-            
-            overflow: hidden;
-
-            header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-                padding: 12px 16px;
-            }
-
-            .header-title {
-                font-size: 1.15rem;
+                overflow: hidden;
             }
 
             main {
@@ -314,10 +282,7 @@
 </head>
 <body>
     <div class="container">
-        <header>
-            <h1 class="header-title">数学计算器</h1>
-            <p class="header-subtitle">输入计算公式，使用 $1-$10 引用历史结果</p>
-        </header>
+        <div data-topbar='{"brand":"数学计算器","items":[{"text":"输入计算公式，使用 $1-$10 引用历史结果","variant":"subtitle"}]}'></div>
 
         <main>
             <!-- 输入区域 -->
@@ -392,7 +357,8 @@
         </footer>
     </div>
 
-    <script src="../../lib/decimal-10.6.0.min.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../lib/decimal-10.6.0.min.js"></script>
     <script src="math-calculator.js"></script>
-    </body>
+</body>
 </html>

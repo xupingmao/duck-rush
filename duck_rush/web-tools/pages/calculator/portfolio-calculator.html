@@ -5,7 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>投资组合计算器</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="../../lib/layui/2.13.3/css/layui.css">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -19,7 +21,7 @@
             line-height: 1.6;
             color: #333;
             background-color: #f5f5f5;
-            padding: 14px;
+
         }
 
         .container {
@@ -27,20 +29,11 @@
             margin: 0;
             padding: 14px;
             background-color: #fff;
-            border-radius: 8px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-        
+
+
+
             overflow: hidden;
 
-                h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
         }
 
         .section {
@@ -288,7 +281,7 @@
         @media (max-width: 768px) {
             body {
             min-height: 100vh;
-                padding: 14px;
+
                 font-size: 14px;
             }
 
@@ -296,19 +289,10 @@
                 max-width: none;
                 margin: 0;
                 padding: 14px;
-                border-radius: 4px;
-            
+
+
             overflow: hidden;
 
-                    h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
         }
 
             .section {
@@ -435,15 +419,6 @@
 
         /* 小屏幕手机优化 */
         @media (max-width: 480px) {
-                    h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
 
             .section {
                 padding: 12px;
@@ -475,7 +450,7 @@
 
 <body>
     <div class="container">
-        <h1>投资组合计算器</h1>
+        <div data-topbar='{"brand":"投资组合计算器","className":"tb-flush"}'></div>
 
         <!-- 总金额设置 -->
         <div class="section">
@@ -515,7 +490,6 @@
                     <button class="btn btn-primary" onclick="addProduct()">添加产品</button>
                 </div>
             </div>
-
 
             <!-- 计算按钮 -->
             <div style="margin-top: 20px;">
@@ -561,12 +535,13 @@
         </div>
     </div>
 
-    <script src="../../lib/layui/2.13.3/layui.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../lib/layui/2.13.3/layui.js"></script>
     <script>
-        
+
         let alert = layer.msg;
         let confirm = layer.confirm;
-    
+
         // 全局变量
         let products = [];
         let markdownContent = '';
@@ -773,7 +748,7 @@
         function generateMarkdownFromData(results, remainingFunds, totalAmount) {
             let markdown = '# 投资组合计算结果\n\n';
             markdown += `**总投资金额:** ${totalAmount.toFixed(2)} 元\n\n`;
-            
+
             results.forEach((result, index) => {
                 markdown += `## ${index + 1}. ${result.name}\n`;
                 markdown += `投资比例: ${result.ratio}%\n\n`;
@@ -784,17 +759,17 @@
                 markdown += `| 单位价格 | ${result.unitPrice.toFixed(2)} 元 |\n`;
                 markdown += `| 当前份额 | ${result.currentShares} |\n`;
                 markdown += `| 目标份额 | ${result.targetShares} |\n`;
-                
+
                 const adjustmentText = result.adjustment > 0 ? `+${result.adjustment}` : result.adjustment;
                 markdown += `| 调整份额 | ${adjustmentText} |\n\n`;
             });
-            
+
             markdown += `## 剩余资金\n`;
             markdown += `无法按整数份额分配的资金\n\n`;
             markdown += `| 项目 | 金额 |\n`;
             markdown += '|------|------|\n';
             markdown += `| 剩余资金 | ${remainingFunds.toFixed(2)} 元 |\n`;
-            
+
             return markdown;
         }
 
@@ -804,7 +779,7 @@
                 alert('请先进行计算');
                 return;
             }
-            
+
             navigator.clipboard.writeText(markdownContent).then(() => {
                 alert('已复制到剪切板');
             }).catch(err => {
@@ -950,7 +925,7 @@
                     if (totalConfigs > MAX_CONFIGS) {
                         const overLimit = totalConfigs - MAX_CONFIGS;
                         alert(`警告：将导入 ${newConfigs.length} 个配置，将删除 ${overLimit} 个最旧的配置`);
-                        
+
                         // 删除最旧的配置
                         savedConfigs = savedConfigs.slice(0, MAX_CONFIGS - newConfigs.length);
                     }

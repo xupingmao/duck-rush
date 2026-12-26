@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>文本 Diff 对比工具 - Duck Rush Web Tools</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -16,32 +18,22 @@
             background: #eef1f6;
             color: #333;
             min-height: 100vh;
-            padding: 10px;
+
         }
 
         .container {
             max-width: none;
             margin: 0 auto;
             background: white;
-            border-radius: 8px;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+
+
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            min-height: calc(100vh - 20px);
+            min-height: 100vh;
         }
 
         /* 精简标题栏（取代居中大标题） */
-        .app-header {
-            padding: 12px 16px;
-            background: #34495e;
-            color: #ecf0f1;
-        }
-
-        .app-header h1 {
-            font-size: 1.1rem;
-            font-weight: 700;
-        }
 
         /* 吸顶工具条 */
         .toolbar {
@@ -383,12 +375,12 @@
 
         @media (max-width: 768px) {
             body {
-                padding: 8px;
+
                 font-size: 13px;
             }
 
             .container {
-                min-height: calc(100vh - 16px);
+                min-height: 100vh;
             }
 
             .layout {
@@ -409,9 +401,7 @@
 </head>
 <body>
     <div class="container">
-        <div class="app-header">
-            <h1>文本 Diff 对比工具</h1>
-        </div>
+        <div data-topbar='{"brand":"文本 Diff 对比工具"}'></div>
 
         <div class="toolbar">
             <button class="btn btn-primary" onclick="compareText()">比较</button>
@@ -468,7 +458,8 @@
         </div>
     </div>
 
-    <script src="../../../../lib/jsdiff/5.2.0/diff.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../../../lib/jsdiff/5.2.0/diff.js"></script>
     <script src="../../js/text-diff-core.js"></script>
     <script>
         function $(id) {

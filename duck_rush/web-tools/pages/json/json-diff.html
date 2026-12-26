@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>JSON Diff 对比工具 - Duck Rush Web Tools</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -14,7 +16,7 @@
         body {
             font-family: Arial, sans-serif;
             background: #eef1f6;
-            padding: 10px;
+
             font-size: 14px;
             line-height: 1.6;
         }
@@ -24,25 +26,15 @@
             margin: 0 auto;
             background: #fff;
             padding: 0;
-            border-radius: 8px;
-            box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+
+
             display: flex;
             flex-direction: column;
-            min-height: calc(100vh - 20px);
+            min-height: 100vh;
             overflow: hidden;
         }
 
         /* 精简标题栏（取代原居中大标题） */
-        .app-header {
-            padding: 12px 16px;
-            background: #34495e;
-            color: #ecf0f1;
-        }
-
-        .app-header h1 {
-            font-size: 1.1rem;
-            font-weight: 700;
-        }
 
         /* 吸顶工具条 */
         .toolbar {
@@ -362,12 +354,12 @@
 
         @media (max-width: 768px) {
             body {
-                padding: 8px;
+
                 font-size: 13px;
             }
 
             .container {
-                min-height: calc(100vh - 16px);
+                min-height: 100vh;
             }
 
             .layout {
@@ -392,9 +384,7 @@
 </head>
 <body>
     <div class="container">
-        <div class="app-header">
-            <h1>JSON Diff 对比工具</h1>
-        </div>
+        <div data-topbar='{"brand":"JSON Diff 对比工具"}'></div>
 
         <div class="toolbar">
             <button class="btn btn-primary" onclick="compareJson()">比较</button>
@@ -446,7 +436,8 @@
         </div>
     </div>
 
-    <script src="../../js/json-int64.js"></script>
+<script src="../../js/components/topbar.js"></script>
+<script src="../../js/json-int64.js"></script>
     <script src="../../js/json-embedded.js"></script>
     <script>
         function $(id) {

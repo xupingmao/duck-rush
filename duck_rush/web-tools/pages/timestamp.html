@@ -4,7 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>时间戳转换器 - Duck Rush Web Tools</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="../lib/layui/2.13.3/css/layui.css">
+    <link rel="stylesheet" href="../css/topbar.css">
     <style>
         * {
             margin: 0;
@@ -16,7 +18,7 @@
             min-height: 100vh;
             font-family: Arial, sans-serif;
             background: #f5f7fa;
-            padding: 14px;
+
             font-size: 14px;
             line-height: 1.6;
         }
@@ -26,20 +28,11 @@
             margin: 0;
             background: #fff;
             padding: 14px;
-            border-radius: 8px;
-            box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
-        
+
+
+
             overflow: hidden;
 
-                h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
         }
 
         .section {
@@ -262,25 +255,16 @@
         @media (max-width: 768px) {
             body {
             min-height: 100vh;
-                padding: 14px;
+
                 font-size: 13px;
             }
 
             .container {
                 max-width: none;
                 padding: 14px;
-            
+
             overflow: hidden;
 
-                    h1 {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 12px 16px;
-            margin: -14px -14px 16px;
-            font-size: 1.15rem;
-            font-weight: 700;
-            text-align: left;
-        }
         }
 
             .section {
@@ -347,7 +331,7 @@
 </head>
 <body>
     <div class="container">
-        <h1>时间戳转换器</h1>
+        <div data-topbar='{"brand":"时间戳转换器","className":"tb-flush"}'></div>
 
         <div class="tabs">
             <div class="tab-item active" data-target="timestamp-to-time">时间戳转时间</div>
@@ -476,7 +460,8 @@
         </div>
     </div>
 
-    <script src="../lib/layui/2.13.3/layui.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../lib/layui/2.13.3/layui.js"></script>
     <script>
         let currentTimezone = '';
         let laydateInstance = null;
@@ -504,7 +489,7 @@
             const localTimezone = getLocalTimezone();
             currentTimezone = findClosestTimezone(localTimezone);
             document.getElementById('timezone-select').value = currentTimezone;
-            
+
             const timezoneMap = {
                 '+00:00': 'UTC +00:00 (UTC)',
                 '+08:00': 'UTC +08:00 (北京时间)',
@@ -561,7 +546,7 @@
             tab.addEventListener('click', function() {
                 document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
                 document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-                
+
                 this.classList.add('active');
                 const target = this.getAttribute('data-target');
                 document.getElementById(target).classList.add('active');
@@ -790,11 +775,11 @@
             results.forEach(result => {
                 const item = document.createElement('div');
                 item.className = 'batch-item' + (result.error ? ' error' : '');
-                
+
                 let outputHtml = `<div class="batch-input">输入: ${escapeHtml(result.input)}</div>
                     <div class="batch-output">
                         输出: ${escapeHtml(result.output)}`;
-                
+
                 if (!result.error) {
                     const button = document.createElement('button');
                     button.className = 'btn btn-secondary btn-sm copy-btn';
@@ -802,14 +787,14 @@
                     button.addEventListener('click', function() {
                         copyToClipboard(result.output);
                     });
-                    
+
                     item.innerHTML = outputHtml;
                     const outputDiv = item.querySelector('.batch-output');
                     outputDiv.appendChild(button);
                 } else {
                     item.innerHTML = outputHtml + '</div>';
                 }
-                
+
                 container.appendChild(item);
             });
 

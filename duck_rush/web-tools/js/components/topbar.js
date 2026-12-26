@@ -23,6 +23,17 @@
  *               standalone?: boolean, disabled?: boolean, hidden?: boolean,
  *               className?, onClick? }
  * 所有 id 均直接落在生成的 DOM 上，宿主原有 byId('...') 逻辑无需改动。
+ *
+ * 静态页面声明式接入（加载后自动初始化所有 [data-topbar]，与 Bootstrap 5 一致采用分层合并）：
+ *   优先级：默认值 < data-topbar (JSON) < data-topbar-* (单独属性) < JS options
+ *   <div data-topbar
+ *        data-topbar-brand="🦆 Web工具索引"
+ *        data-topbar-subtitle="Duck Rush 项目的 Web 工具集合"></div>
+ *   <div data-topbar='{"brand":"Duck日历","actions":[...]}' data-topbar-flush></div>
+ *
+ * 常用属性：data-topbar-brand / data-topbar-subtitle / data-topbar-flush /
+ *           data-topbar-class-name（其余 options 字段按 kebab-case → camelCase 映射，
+ *           items / actions 或 JSON 值属性以 JSON 字符串解析）。
  */
 (function (global) {
     'use strict';
@@ -194,14 +205,120 @@
     };
 
     Topbar.create = function (container, options) { return new Topbar(container, options); };
+
+    function warn(message, err) {
+        if (typeof console !== 'undefined' && console.warn) {
+            console.warn('[Topbar] ' + message, err || '');
+        }
+    }
+
+    function parseJsonOption(name, raw, fallback) {
+        try {
+            var parsed = JSON.parse(raw);
+            return parsed === null ? fallback : parsed;
+        } catch (e) {
+            warn('invalid JSON in ' + name + ': ' + raw, e);
+            return fallback;
+        }
+    }
+
+    function toCamel(key) {
+        return key.replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); });
+    }
+
+    function setFlushClass(options, enabled) {
+        var tokens = String(options.className || '').split(/\s+/).filter(Boolean)
+            .filter(function (v) { return v !== 'tb-flush'; });
+        if (enabled) { tokens.push('tb-flush'); }
+        if (tokens.length) { options.className = tokens.join(' '); }
+        else { delete options.className; }
+    }
+
+    /**
+     * 从挂载点属性组装 options（纯函数，便于 Node 单测）。
+     * 分层合并：data-topbar JSON < data-topbar-* 单独属性；JS 构造参数优先级最高。
+     */
+    function optionsFromAttributes(node) {
+        if (!node || typeof node.getAttribute !== 'function') { return {}; }
+        var raw = node.getAttribute('data-topbar');
+        var options = {};
+        if (raw) {
+            var parsed = parseJsonOption('data-topbar', raw, {});
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) { options = parsed; }
+            else { warn('data-topbar expects a JSON object'); }
+        }
+
+        var attrs = node.attributes || [];
+        var subtitle = null;
+        var flush = null;
+        for (var i = 0; i < attrs.length; i++) {
+            var name = attrs[i].name;
+            if (name.indexOf('data-topbar-') !== 0) { continue; }
+            var key = name.slice('data-topbar-'.length);
+            var value = attrs[i].value;
+            if (key === 'flush') {
+                flush = value !== 'false' && value !== '0';
+                continue;
+            }
+            var camel = toCamel(key);
+            if (camel === 'class') { camel = 'className'; }
+            if (camel === 'subtitle') { subtitle = value; continue; }
+            if (camel === 'items' || camel === 'actions') {
+                var arr = parseJsonOption(name, value, []);
+                options[camel] = Array.isArray(arr) ? arr : [];
+            } else if (/^[{[]/.test(String(value).trim())) {
+                options[camel] = parseJsonOption(name, value, value);
+            } else {
+                options[camel] = value;
+            }
+        }
+
+        if (subtitle !== null && subtitle !== undefined) {
+            var items = Array.isArray(options.items) ? options.items.slice() : [];
+            var found = -1;
+            for (var j = 0; j < items.length; j++) {
+                if (items[j] && items[j].variant === 'subtitle') { found = j; break; }
+            }
+            var sub = { text: subtitle, variant: 'subtitle' };
+            if (found >= 0) { items[found] = Object.assign({}, items[found], sub); }
+            else { items.unshift(sub); }
+            options.items = items;
+        }
+        if (flush !== null) { setFlushClass(options, flush); }
+        return options;
+    }
+
+    /** 声明式初始化所有带 data-topbar 的挂载点（与 Tabs.initAll 风格一致）。 */
+    Topbar.initAll = function () {
+        if (typeof document === 'undefined') { return []; }
+        var nodes = document.querySelectorAll('[data-topbar]');
+        var instances = [];
+        for (var i = 0; i < nodes.length; i++) {
+            var node = nodes[i];
+            var instance = new Topbar(node, optionsFromAttributes(node));
+            node._topbarInstance = instance;
+            instances.push(instance);
+        }
+        return instances;
+    };
+
     Topbar.escapeHtml = esc;
     Topbar.buildItemHtml = buildItemHtml;
     Topbar.buildActionHtml = buildActionHtml;
     Topbar.buildTopbarHtml = buildTopbarHtml;
+    Topbar.optionsFromAttributes = optionsFromAttributes;
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = Topbar;
     } else if (typeof global !== 'undefined') {
         global.Topbar = Topbar;
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', Topbar.initAll);
+        } else {
+            Topbar.initAll();
+        }
     }
 })(typeof window !== 'undefined' ? window : globalThis);
