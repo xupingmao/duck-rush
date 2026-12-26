@@ -10,7 +10,7 @@
   - ``reap_idle``（可选 ``force: true`` 忽略空闲时长强制回收非忙碌 worker）；
   - ``clear_cache``（可选 ``slot``、``path``）；
   - ``resize``（``workers``，1..16）；
-  - ``configure``（可选 ``idle_seconds``、``max_entries``、``timeout``）。
+  - ``configure``（可选 ``idle_seconds``、``max_entries``、``timeout``、``auto_scale``）。
 
 仅允许本机访问；响应结构统一为 ``{success, code, data, message}``。
 """
@@ -161,10 +161,15 @@ def manage(action: str, params: Optional[Dict[str, Any]] = None,
         idle = _optional_float(data.get("idle_seconds"), "idle_seconds")
         entries = _optional_int(data.get("max_entries"), "max_entries", 1)
         timeout = _optional_float(data.get("timeout"), "timeout")
-        if idle is None and entries is None and timeout is None:
-            raise PoolError("至少需要指定 idle_seconds / max_entries / timeout 之一")
+        raw_auto_scale = data.get("auto_scale")
+        auto_scale = None if raw_auto_scale is None else _to_bool(raw_auto_scale)
+        if idle is None and entries is None and timeout is None and auto_scale is None:
+            raise PoolError("至少需要指定 idle_seconds / max_entries / timeout / auto_scale 之一")
         try:
-            return target.configure(idle_seconds=idle, max_entries=entries, timeout=timeout)
+            return target.configure(
+                idle_seconds=idle, max_entries=entries, timeout=timeout,
+                auto_scale=auto_scale,
+            )
         except ValueError as exc:
             raise PoolError(str(exc)) from exc
 

@@ -13,7 +13,9 @@ WSGI ``app(environ, start_response)`` 暴露接口，worker 用 ``importlib`` �
 - 空闲回收（真释放内存）：worker 空闲超过 ``idle_seconds`` 后由池主进程
   **终止该子进程**，OS 回收其全部内存（RSS 下降）；下次请求自动重建 worker
   并重新加载脚本。这与进程内 gc 不同——gc 不会把内存归还操作系统。
-- 请求经 Pipe 轮转分配；worker 崩溃或超时时自动重建。spawn 上下文跨平台。
+- 按需扩缩容：优先分配空闲 worker；全部忙碌时在 ``MAX_WORKERS`` 内自动新增
+  槽位并发处理，空闲超时后缩回 ``min_workers``。可用 ``auto_scale=False`` 关闭；
+- 请求经 Pipe 分配（每槽独立通讯锁）；worker 崩溃或超时时自动重建。spawn 上下文跨平台。
 """
 
 import importlib.util
@@ -281,6 +283,8 @@ class WorkerSlot:
     """一个 worker 槽：Pipe + 进程对象 + 忙碌标记 + 最后活动时间与累计计数。"""
 
     def __init__(self) -> None:
+        self.lock = threading.Lock()
+        """槽级通讯锁：serialize 该槽的 send/recv，避免管理请求与业务请求交错。"""
         self.conn: Any = None
         self.proc: Any = None
         self.busy = False
@@ -306,8 +310,13 @@ class WsgiWorkerPool:
         repo_root: Optional[str] = None,
         idle_seconds: float = _DEFAULT_IDLE_SECONDS,
         max_entries: int = _DEFAULT_MAX_ENTRIES,
+        *,
+        auto_scale: bool = True,
     ) -> None:
-        self.workers = max(1, workers)
+        self.workers = max(1, min(int(workers), MAX_WORKERS))
+        self.min_workers = self.workers
+        self.max_workers = MAX_WORKERS
+        self.auto_scale = bool(auto_scale)
         self.timeout = timeout
         self.preload = list(preload or [])
         self.idle_seconds = max(0.0, float(idle_seconds))
@@ -384,30 +393,64 @@ class WsgiWorkerPool:
         """终止空闲超时且未被占用的 worker，返回回收数量。
 
         由池主进程调用，被终止的进程由 OS 回收全部内存（RSS 真正下降）；
-        下次请求时 :meth:`_acquire` 会重建。只在 ``idle_seconds > 0`` 时生效。
+        下次请求时 :meth:`_acquire` 会重建。自动扩容模式下，超出
+        ``min_workers`` 的多余槽位在空闲超时后一并移除，避免槽数长期停在峰值。
+        只在 ``idle_seconds > 0`` 时生效。
         """
         if self.idle_seconds <= 0:
             return 0
         reaped = 0
-        for slot in self._slots:
+        keep = self.min_workers if self.auto_scale else len(self._slots)
+        # 从尾部向前遍历，保证优先移除自动扩容出来的多余槽位。
+        for index in range(len(self._slots) - 1, -1, -1):
+            slot = self._slots[index]
             if slot.busy or not slot.alive:
                 continue
             if now - slot.last_active > self.idle_seconds:
                 self._kill_slot(slot)
+                if index >= keep:
+                    self._slots.pop(index)
+                    self._next = 0
                 reaped += 1
         if reaped:
-            log.info("已回收 %d 个空闲 worker，释放其内存", reaped)
+            log.info("已回收 %d 个空闲 worker，释放其内存（当前 %d 槽）",
+                     reaped, len(self._slots))
         return reaped
 
     def _acquire(self) -> Tuple[int, WorkerSlot]:
-        """按轮转取一个可用 worker；若已被回收则重建。"""
+        """取一个空闲 worker；全忙时按需自动扩容，达上限则轮转排队。"""
         now = time.monotonic()
         self._reap_idle(now)
-        index = self._next % len(self._slots)
-        self._next += 1
+        total = len(self._slots)
+        start = self._next % total
+        for offset in range(total):
+            index = (start + offset) % total
+            slot = self._slots[index]
+            if slot.busy:
+                continue
+            if not slot.alive:
+                self._spawn_slot(slot)
+            self._next = (index + 1) % total
+            slot.busy = True
+            slot.last_active = time.monotonic()
+            return index, slot
+
+        # 所有槽都忙碌：在硬上限内按需扩容，避免快速连点被排队阻塞。
+        if self.auto_scale and total < self.max_workers:
+            slot = WorkerSlot()
+            self._slots.append(slot)
+            self._spawn_slot(slot)
+            index = len(self._slots) - 1
+            self._next = (index + 1) % len(self._slots)
+            slot.busy = True
+            slot.last_active = time.monotonic()
+            return index, slot
+
+        index = start
         slot = self._slots[index]
         if not slot.alive:
             self._spawn_slot(slot)
+        self._next = (index + 1) % total
         slot.busy = True
         slot.last_active = time.monotonic()
         return index, slot
@@ -432,29 +475,30 @@ class WsgiWorkerPool:
         error = ""
         timed_out = False
         try:
-            assert slot.conn is not None
-            slot.conn.send((task_id, script_path, dict(environ), body, cwd))
-            if not slot.conn.poll(self.timeout):
-                log.error("WSGI worker 超时，重建 worker %d", index)
-                with self._lock:
-                    self._kill_slot(slot)
-                timed_out = True
-                status, headers, output = 504, {}, b"WSGI worker timeout"
-            else:
-                response: WorkerResponse = slot.conn.recv()
-                rid, status, headers, output, error = response
-                if rid != task_id:
-                    log.error("WSGI worker 任务 ID 不匹配: %s != %s", rid, task_id)
+            with slot.lock:
+                assert slot.conn is not None
+                slot.conn.send((task_id, script_path, dict(environ), body, cwd))
+                if not slot.conn.poll(self.timeout):
+                    log.error("WSGI worker 超时，重建 worker %d", index)
                     with self._lock:
                         self._kill_slot(slot)
-                    status, headers, output = 500, {}, b"WSGI worker protocol error"
-                    error = "protocol error"
-                elif error:
-                    log.error("WSGI worker 错误: %s", error)
-                    if status == 500 and not output:
-                        output = error.encode("utf-8", "replace")
-                if status >= 500:
-                    error = error or str(status)
+                    timed_out = True
+                    status, headers, output = 504, {}, b"WSGI worker timeout"
+                else:
+                    response: WorkerResponse = slot.conn.recv()
+                    rid, status, headers, output, error = response
+                    if rid != task_id:
+                        log.error("WSGI worker 任务 ID 不匹配: %s != %s", rid, task_id)
+                        with self._lock:
+                            self._kill_slot(slot)
+                        status, headers, output = 500, {}, b"WSGI worker protocol error"
+                        error = "protocol error"
+                    elif error:
+                        log.error("WSGI worker 错误: %s", error)
+                        if status == 500 and not output:
+                            output = error.encode("utf-8", "replace")
+                    if status >= 500:
+                        error = error or str(status)
         except (EOFError, OSError) as exc:
             log.error("WSGI worker 通信失败，重建 worker %d: %s", index, exc)
             with self._lock:
@@ -496,6 +540,8 @@ class WsgiWorkerPool:
         }
         if slot.conn is None or not slot.alive:
             return data
+        if not slot.lock.acquire(blocking=False):
+            return data
         try:
             with self._lock:
                 slot.conn.send((_STATS, "", {}, b"", ""))
@@ -510,6 +556,8 @@ class WsgiWorkerPool:
             data["responsive"] = True
         except (EOFError, OSError, ValueError, TypeError) as exc:
             log.warning("读取 worker 统计失败: %s", exc)
+        finally:
+            slot.lock.release()
         return data
 
     def stats(self) -> Dict[str, Any]:
@@ -537,6 +585,9 @@ class WsgiWorkerPool:
             "idle_seconds": self.idle_seconds,
             "max_entries": self.max_entries,
             "timeout": self.timeout,
+            "auto_scale": self.auto_scale,
+            "min_workers": self.min_workers,
+            "max_workers": self.max_workers,
             "slots": slots,
         }
 
@@ -586,6 +637,8 @@ class WsgiWorkerPool:
             for i, slot in targets:
                 if slot.conn is None or not slot.alive:
                     continue
+                if not slot.lock.acquire(blocking=False):
+                    continue
                 try:
                     slot.conn.send((_CLEAR_CACHE, path or "", {}, b"", ""))
                     if not slot.conn.poll(min(self.timeout, 2.0)):
@@ -599,12 +652,16 @@ class WsgiWorkerPool:
                 except (EOFError, OSError, ValueError, TypeError) as exc:
                     log.warning("清空 worker %d 缓存失败: %s", i, exc)
                     self._kill_slot(slot)
+                finally:
+                    slot.lock.release()
         return {"workers": workers, "removed": removed}
 
     def resize(self, workers: int) -> int:
         """动态调整 worker 槽数量（1..MAX_WORKERS）。"""
         count = max(1, min(int(workers), MAX_WORKERS))
         with self._lock:
+            self.min_workers = count
+            self.workers = count
             current = len(self._slots)
             if count > current:
                 for _ in range(count - current):
@@ -623,8 +680,9 @@ class WsgiWorkerPool:
         idle_seconds: Optional[float] = None,
         max_entries: Optional[int] = None,
         timeout: Optional[float] = None,
+        auto_scale: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        """运行时调整空闲回收时长、脚本缓存上限与请求超时。"""
+        """运行时调整空闲回收时长、脚本缓存上限、请求超时与自动扩容开关。"""
         with self._lock:
             if idle_seconds is not None:
                 value = float(idle_seconds)
@@ -641,9 +699,13 @@ class WsgiWorkerPool:
                 if not (0 < value_t <= 600):
                     raise ValueError("timeout 需在 0~600 之间")
                 self.timeout = value_t
+            if auto_scale is not None:
+                self.auto_scale = bool(auto_scale)
             if max_entries is not None:
                 for i, slot in enumerate(self._slots):
                     if slot.conn is None or not slot.alive:
+                        continue
+                    if not slot.lock.acquire(blocking=False):
                         continue
                     try:
                         slot.conn.send((_CONFIG, str(self.max_entries), {}, b"", ""))
@@ -652,11 +714,14 @@ class WsgiWorkerPool:
                     except (EOFError, OSError) as exc:
                         log.warning("同步 worker %d 缓存上限失败: %s", i, exc)
                         self._kill_slot(slot)
+                    finally:
+                        slot.lock.release()
             return {
                 "workers": len(self._slots),
                 "idle_seconds": self.idle_seconds,
                 "max_entries": self.max_entries,
                 "timeout": self.timeout,
+                "auto_scale": self.auto_scale,
             }
 
     def shutdown(self) -> None:

@@ -28,6 +28,7 @@ from urllib.parse import urlparse, parse_qs
 
 from duck_utils.server import webserver_util as _ws
 from duck_utils.server import cgi_util as _cgi
+from duck_utils.server import auth_util
 
 # 兼容转发：外部代码/测试可直接从 duck_utils.server.duck_server 导入这些名字
 Request = _cgi.Request
@@ -108,10 +109,14 @@ DuckRequestHandler.SCRIPT_ALIASES = {"/api/run_shell": "run_shell.py"}
 DuckRequestHandler.COMMAND_CGI_PATH = "/api/run_shell"
 DuckRequestHandler.COMMAND_CGI_MODULE = "duck_utils.server.command_cgi_util"
 
-# 进程内管理接口：worker 池位于 HTTP 服务主进程，不能在 worker 内调用。
+# 进程内管理接口：worker 池与交互式终端会话位于 HTTP 服务主进程，
+# 不能在 WSGI worker 内调用。
 from . import pool_util  # noqa: E402
+from . import terminal_util  # noqa: E402
 
 WebToolsRequestHandler.IN_PROCESS_ROUTES = {pool_util.API_PATH: pool_util.handle_request}
+for _terminal_path in terminal_util.API_PATHS:
+    WebToolsRequestHandler.IN_PROCESS_ROUTES[_terminal_path] = terminal_util.handle_request
 
 
 # ── 命令行入口 ────────────────────────────────
@@ -128,18 +133,35 @@ def main() -> int:
         "--directory", "-d", type=str, default=None, help="服务目录 (默认: 当前目录)"
     )
     parser.add_argument("--debug-log", action="store_true", help="开启调试日志")
+    parser.add_argument(
+        "--token", type=str, default=None,
+        help=f"访问令牌，覆盖 {auth_util.config_path()}（仅本次启动生效）",
+    )
+    parser.add_argument(
+        "--no-auth", action="store_true",
+        help="本次启动关闭 Token 校验（仅限本机调试）",
+    )
     args = parser.parse_args()
 
     ServerConfig.debug_log = args.debug_log
     if args.debug_log:
         logging.getLogger().setLevel(logging.DEBUG)
 
+    auth_enabled, auth_token = auth_util.resolve_auth(args.token, args.no_auth)
     server = DuckServer(
         host=args.host,
         port=resolve_port(args.port),
         directory=args.directory,
         handler_class=WebToolsRequestHandler,
+        auth_required=auth_enabled,
+        auth_token=auth_token,
     )
+
+    if auth_enabled and auth_token:
+        print("访问令牌: " + auth_token)
+        print("免登录入口: " + auth_util.browser_url(server.get_url(), auth_token))
+    else:
+        print("警告：Token 校验已关闭，任何能访问该端口的人都可调用 Web 接口。")
 
     try:
         server.start()

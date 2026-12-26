@@ -157,6 +157,11 @@ body {
   color: var(--pool-text); font-size: 13px;
 }
 .pool-input:focus { outline: none; border-color: var(--pool-accent); }
+.pool-field-check {
+  flex-direction: row; align-items: center; gap: 8px;
+  align-self: end; padding-bottom: 9px; cursor: pointer;
+}
+.pool-field-check input { width: 16px; height: 16px; accent-color: var(--pool-accent); }
 
 .pool-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UUID 生成器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/uuid.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="uuid-app">
+    <div data-topbar='{"brand":"🆔 UUID 生成器","items":[{"id":"uuidInfo","text":"v4 · canonical","variant":"subtitle"}],"actions":[{"id":"btnTheme","text":"🌙 深色","title":"切换明暗主题","variant":"ghost","standalone":true},{"id":"btnRefresh","text":"↻ 重置","title":"重置参数","variant":"ghost"}]}'></div>
+
+    <div class="uuid-error" id="uuidError" hidden role="alert"></div>
+
+    <main class="uuid-main">
+        <section class="uuid-card" aria-labelledby="genTitle">
+            <div class="uuid-card-head">
+                <h2 id="genTitle">生成 UUID</h2>
+                <span class="uuid-hint">与 <code>duck-uuid</code> CLI 共用核心，支持 v1 / v3 / v4 / v5 / v7</span>
+            </div>
+
+            <form id="genForm" class="uuid-form" autocomplete="off">
+                <div class="uuid-grid">
+                    <label class="uuid-field">
+                        <span>版本</span>
+                        <select class="uuid-select" id="selVersion">
+                            <option value="4">v4 · 随机</option>
+                            <option value="7">v7 · 时间有序 (RFC 9562)</option>
+                            <option value="1">v1 · 时间 + MAC</option>
+                            <option value="3">v3 · 命名空间 MD5</option>
+                            <option value="5">v5 · 命名空间 SHA1</option>
+                        </select>
+                    </label>
+                    <label class="uuid-field">
+                        <span>输出格式</span>
+                        <select class="uuid-select" id="selFormat">
+                            <option value="canonical">标准小写（带连字符）</option>
+                            <option value="upper">标准大写</option>
+                            <option value="urn">URN（urn:uuid:...）</option>
+                            <option value="hex">32 位十六进制</option>
+                            <option value="braces">花括号（{...}）</option>
+                        </select>
+                    </label>
+                    <label class="uuid-field uuid-field-count">
+                        <span>数量（1~1000）</span>
+                        <input class="uuid-input" id="inpCount" type="number" min="1" max="1000" step="1" value="1">
+                    </label>
+                </div>
+
+                <div class="uuid-conditional" id="nameFields" hidden>
+                    <div class="uuid-grid uuid-grid-name">
+                        <label class="uuid-field">
+                            <span>命名空间</span>
+                            <select class="uuid-select" id="selNamespace">
+                                <option value="dns">DNS</option>
+                                <option value="url">URL</option>
+                                <option value="oid">OID</option>
+                                <option value="x500">X.500</option>
+                                <option value="custom">自定义 UUID</option>
+                            </select>
+                        </label>
+                        <label class="uuid-field" id="customNsField" hidden>
+                            <span>自定义命名空间 UUID</span>
+                            <input class="uuid-input" id="inpCustomNs" type="text" placeholder="例如 6ba7b810-9dad-11d1-80b4-00c04fd430c8">
+                        </label>
+                        <label class="uuid-field uuid-field-name">
+                            <span>名称（必填）</span>
+                            <input class="uuid-input" id="inpName" type="text" placeholder="例如 example.com">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="uuid-conditional" id="nodeFields" hidden>
+                    <label class="uuid-field">
+                        <span>节点 MAC（留空使用本机）</span>
+                        <input class="uuid-input" id="inpNode" type="text" placeholder="例如 00:1a:2b:3c:4d:5e 或 001a2b3c4d5e">
+                    </label>
+                </div>
+
+                <div class="uuid-actions">
+                    <button class="uuid-btn primary" type="submit" id="btnGenerate">⚡ 生成</button>
+                    <button class="uuid-btn" type="button" id="btnCopyAll" disabled>📋 复制全部</button>
+                    <button class="uuid-btn" type="button" id="btnClearGen" disabled>清空结果</button>
+                    <span class="uuid-meta" id="genMeta"></span>
+                </div>
+            </form>
+
+            <div class="uuid-results" id="genResults" aria-label="生成结果"></div>
+        </section>
+
+        <section class="uuid-card" aria-labelledby="inspectTitle">
+            <div class="uuid-card-head">
+                <h2 id="inspectTitle">解析 / 校验 UUID</h2>
+                <span class="uuid-hint">每行一个，支持标准格式、大写、URN、花括号与纯十六进制</span>
+            </div>
+
+            <form id="inspectForm" class="uuid-form" autocomplete="off">
+                <textarea class="uuid-input uuid-textarea" id="inpInspect" rows="4"
+                          placeholder="粘贴一个或多个 UUID（每行一个）…"></textarea>
+                <div class="uuid-actions">
+                    <button class="uuid-btn primary" type="submit" id="btnInspect">🔍 解析</button>
+                    <button class="uuid-btn" type="button" id="btnClearInspect">清空</button>
+                    <span class="uuid-meta" id="inspectMeta"></span>
+                </div>
+            </form>
+
+            <div class="uuid-results" id="inspectResults" aria-label="解析结果"></div>
+        </section>
+    </main>
+</div>
+
+<div class="uuid-toast" id="uuidToast" hidden role="status"></div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/uuid.js"></script>
+</body>
+</html>

@@ -77,4 +77,45 @@ test('cgi-api urlFor supports in-process route url', () => {
         '/api/wsgi/md_browse.py');
 });
 
+test('cgi-api carries token header for no-cookie environments', async () => {
+    const store = {};
+    const sandbox = {
+        window: {
+            location: { search: '?session=s1&token=secret-token' },
+            sessionStorage: {
+                getItem: k => (k in store ? store[k] : null),
+                setItem: (k, v) => { store[k] = String(v); }
+            }
+        }
+    };
+    const calls = [];
+    sandbox.fetch = (url, options) => {
+        calls.push({ url, headers: options.headers });
+        return Promise.resolve({
+            status: 200,
+            ok: true,
+            json: () => Promise.resolve({ success: true, data: { ok: 1 } })
+        });
+    };
+    const code = fs.readFileSync(path.resolve(HERE, 'cgi-api.js'), 'utf8');
+    new Function('window', 'fetch', code)(sandbox.window, sandbox.fetch);
+    const api = sandbox.window.DuckCgi;
+    assert.strictEqual(api.currentToken(sandbox.window), 'secret-token');
+    assert.strictEqual(store.duck_server_token, 'secret-token');
+    assert.strictEqual(api.appendToken('/api/terminal/close', sandbox.window),
+        '/api/terminal/close?token=secret-token');
+    assert.strictEqual(api.appendToken('/api/terminal/close?a=1', sandbox.window),
+        '/api/terminal/close?a=1&token=secret-token');
+
+    const data = await api.call({ url: '/api/terminal/stats', method: 'GET' });
+    assert.deepStrictEqual(data, { ok: 1 });
+    assert.strictEqual(calls[0].headers['X-Duck-Token'], 'secret-token');
+
+    // URL 中 token 被 replaceState 抹掉后，仍可从 sessionStorage 兜底
+    sandbox.window.location.search = '?session=s1';
+    assert.strictEqual(api.currentToken(sandbox.window), 'secret-token');
+    await api.call({ url: '/api/terminal/stats', method: 'GET' });
+    assert.strictEqual(calls[1].headers['X-Duck-Token'], 'secret-token');
+});
+
 console.log('  ' + passed + ' passed');

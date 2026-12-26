@@ -34,19 +34,28 @@ import threading
 import subprocess
 from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple, Type
 from http.server import HTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import parse_qs, urlparse, unquote
+from socketserver import ThreadingMixIn
+from urllib.parse import parse_qs, urlparse, unquote, quote
 
+from . import auth_util
 from .cgi_util import APIResponse, Request, parse_cgi_output
 
 DEFAULT_PORT: int = 8000
 PORT_ENV_VAR: str = "DUCK_SERVER_PORT"
 DEFAULT_HOST: str = "0.0.0.0"
 CGI_TIMEOUT_SECONDS: int = 60
+# 自定义路由请求体硬上限 20MB（CSV 上传 10MB + 2MB 余量；防无界 rfile.read）
+MAX_REQUEST_BYTES: int = 20 * 1024 * 1024
+MAX_LOGIN_BODY_BYTES: int = 64 * 1024  # 登录表单请求体 64 KB
 POOL_DISABLED_ENV_VAR: str = "DUCK_CGI_POOL"
 SCRIPT_IDLE_ENV_VAR: str = "DUCK_CGI_SCRIPT_IDLE"
 SCRIPT_MAX_ENV_VAR: str = "DUCK_CGI_SCRIPT_MAX"
 
 CgiModuleResolver = Callable[[str], Optional[str]]
+
+
+class _AuthHandled(Exception):
+    """内部信号：鉴权已发送拒绝/重定向响应，结束本次请求处理。"""
 
 # worker 池单例（懒加载）：默认启用，设置 DUCK_CGI_POOL=0 可关闭并回退到
 # 每请求独立子进程的兼容路径。进程内执行把 CGI 延迟从数百毫秒降到毫秒级。
@@ -116,6 +125,22 @@ class DualStackHTTPServer(HTTPServer):
             except OSError:
                 pass
         super().server_bind()
+
+
+class _ThreadingMixIn(ThreadingMixIn):
+    """每请求一个守护线程；未处理完的请求不会阻止服务退出。"""
+
+    daemon_threads = True
+    request_queue_size = 128
+
+
+class ThreadingDualStackHTTPServer(_ThreadingMixIn, DualStackHTTPServer):
+    """双栈 + 多线程 HTTP 服务：允许并发请求同时进入 worker 池。"""
+
+
+class ThreadingHTTPServer(_ThreadingMixIn, HTTPServer):
+    """IPv4 + 多线程 HTTP 服务（双栈不可用时的回退）。"""
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -295,9 +320,13 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
     IN_PROCESS_ROUTES: ClassVar[
         Dict[str, Callable[[Any, str, Dict[str, str], bytes], Tuple[int, Any]]]
     ] = {}
+    # Token 校验：默认关闭以保持通用库与既有测试兼容；服务入口可显式开启，
+    # 也可在 DuckServer 上按实例注入 auth_required / auth_token。
+    AUTH_REQUIRED: ClassVar[bool] = False
+    AUTH_TOKEN: ClassVar[str] = ""
 
     def handle_one_request(self) -> None:
-        """统一兜住客户端提前断开连接的异常，避免污染服务器日志。
+        """鉴权拦截 + 统一兜住客户端提前断开连接的异常。
 
         浏览器取消导航、刷新或预加载页面时会在响应体写完前关闭 socket，
         Windows 上表现为 ConnectionAbortedError [WinError 10053]（也可能是
@@ -306,9 +335,159 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         """
         try:
             super().handle_one_request()
+        except _AuthHandled:
+            return
         except ConnectionError as e:
             log.debug("客户端已断开连接: %s", e)
             self.close_connection = True
+
+    # ── Token 校验 ────────────────────────────
+
+    def parse_request(self) -> bool:
+        """解析请求行/头后立即鉴权，避免业务路由产生副作用。"""
+        if not super().parse_request():
+            return False
+        self._pending_auth_headers: Dict[str, str] = {}
+        if not self._check_auth():
+            raise _AuthHandled()
+        return True
+
+    def _auth_config(self) -> Tuple[bool, str]:
+        enabled = bool(getattr(self.server, "auth_required", type(self).AUTH_REQUIRED))
+        token_value = str(getattr(self.server, "auth_token", type(self).AUTH_TOKEN) or "")
+        return enabled, token_value
+
+    def _read_bounded_body(self, limit: int) -> bytes:
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0:
+            return b""
+        if length > limit:
+            self.send_error(413, "Request Entity Too Large")
+            return b""
+        return self.rfile.read(length)
+
+    def _send_html(self, html_text: str, status: int = 200,
+                   extra_headers: Optional[Dict[str, str]] = None) -> None:
+        body = html_text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _send_redirect(self, location: str,
+                       extra_headers: Optional[Dict[str, str]] = None) -> None:
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+
+    def _handle_auth_endpoint(self, method: str, parsed: Any,
+                              expected_token: str) -> bool:
+        """处理 /login、/logout；返回 True 表示本请求已响应完毕。"""
+        path = parsed.path.rstrip("/") or "/"
+        if path == "/logout":
+            headers = {"Set-Cookie": auth_util.set_cookie_header("", clear=True)}
+            self._send_redirect("/login", headers)
+            return True
+        if path != "/login":
+            return False
+        query = {key: values[0] for key, values in
+                 parse_qs(parsed.query, keep_blank_values=True).items() if values}
+        secure = str(self.headers.get("X-Forwarded-Proto", "")).lower() == "https"
+        if method == "GET":
+            target = auth_util.safe_next(query.get("next", auth_util.DEFAULT_NEXT))
+            tokens = auth_util.extract_request_tokens(
+                self.headers, str(self.headers.get("Cookie", "") or ""), query
+            )
+            if auth_util.is_valid_any(tokens, expected_token):
+                self._send_redirect(target)
+                return True
+            status, page = auth_util.render_login_page(target)
+            self._send_html(page, status)
+            return True
+        if method == "POST":
+            body = self._read_bounded_body(MAX_LOGIN_BODY_BYTES)
+            if self.command == "HEAD" or (len(body) == 0 and
+                                          int(self.headers.get("Content-Length", 0) or 0) > MAX_LOGIN_BODY_BYTES):
+                return True
+            form = {key: values[0] for key, values in
+                    parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True).items() if values}
+            target = auth_util.safe_next(form.get("next", auth_util.DEFAULT_NEXT))
+            client = str(self.client_address[0]) if self.client_address else "unknown"
+            if auth_util.LIMITER.blocked(client):
+                status, page = auth_util.render_login_page(
+                    target, "尝试次数过多，请 1 分钟后再试", 429
+                )
+                self._send_html(page, status)
+                return True
+            provided = str(form.get("token", "") or "").strip()
+            if not auth_util.is_valid(provided, expected_token):
+                auth_util.LIMITER.fail(client)
+                status, page = auth_util.render_login_page(target, "访问令牌不正确", 401)
+                self._send_html(page, status)
+                return True
+            auth_util.LIMITER.success(client)
+            headers = {"Set-Cookie": auth_util.set_cookie_header(expected_token, secure=secure)}
+            self._send_redirect(target, headers)
+            return True
+        return False
+
+    def _check_auth(self) -> bool:
+        """校验访问令牌；返回 False 表示已发送登录/401 响应，不再分发业务路由。"""
+        enabled, expected = self._auth_config()
+        if not enabled or not expected:
+            return True
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        method = str(self.command or "GET").upper()
+        if auth_util.is_public_path(path):
+            return not self._handle_auth_endpoint(method, parsed, expected)
+        query = {key: values[0] for key, values in
+                 parse_qs(parsed.query, keep_blank_values=True).items() if values}
+        tokens = auth_util.extract_request_tokens(
+            self.headers, str(self.headers.get("Cookie", "") or ""), query
+        )
+        if auth_util.is_valid_any(tokens, expected):
+            # 查询参数首次登录：写 HttpOnly Cookie，但不重定向去掉 token。
+            # 内嵌预览面板等受限环境可能不保存 Cookie，需保留 URL 中的令牌供
+            # 前端在后续 API 请求中通过 X-Duck-Token 携带。
+            if (query.get("token") and method in ("GET", "HEAD")
+                    and not path.startswith("/api/")):
+                secure = str(self.headers.get("X-Forwarded-Proto", "")).lower() == "https"
+                self._pending_auth_headers["Set-Cookie"] = (
+                    auth_util.set_cookie_header(expected, secure=secure)
+                )
+            return True
+
+        # 拒绝前消费有界请求体，避免客户端在收到响应时遇到连接重置
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            length = 0
+        if 0 < length <= MAX_REQUEST_BYTES:
+            self.rfile.read(length)
+        self.close_connection = True
+        if path.startswith("/api/") or method not in ("GET", "HEAD"):
+            self.send_json(
+                {"success": False, "code": "401", "data": None,
+                 "message": "未授权：缺少或无效的访问令牌，请先登录"},
+                401,
+            )
+        else:
+            next_path = path + (("?" + parsed.query) if parsed.query else "")
+            self._send_redirect("/login?next=" + quote(next_path, safe=""))
+        return False
 
     def send_error(
         self,
@@ -403,11 +582,18 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             origin = origins[0] if origins != ["*"] else "*"
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Headers",
+                             "Content-Type, Authorization, X-Duck-Token")
             self.send_header("Access-Control-Max-Age", "86400")
 
     def end_headers(self) -> None:
         self.send_cors_headers()
+        # 在标准状态行与常规响应头之后注入鉴权阶段产生的头（如 Set-Cookie）
+        pending = getattr(self, "_pending_auth_headers", None)
+        if pending:
+            self._pending_auth_headers = {}
+            for key, value in pending.items():
+                self.send_header(key, value)
         super().end_headers()
 
     # ── CGI 派发 ──────────────────────────────
@@ -585,6 +771,9 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             content_length = int(self.headers.get("Content-Length", 0) or 0)
         except (TypeError, ValueError):
             content_length = 0
+        if content_length < 0 or content_length > MAX_REQUEST_BYTES:
+            self.send_error(413, "Request Entity Too Large")
+            return True
         body: bytes = self.rfile.read(content_length) if content_length > 0 else b""
 
         direct = type(self).IN_PROCESS_ROUTES.get(path)
@@ -679,11 +868,21 @@ class DuckServer:
         port: int = DEFAULT_PORT,
         directory: Optional[str] = None,
         handler_class: Optional[Type[DuckRequestHandler]] = None,
+        auth_required: Optional[bool] = None,
+        auth_token: Optional[str] = None,
     ) -> None:
         self.host = host
         self.port = port
         self.directory = directory or os.getcwd()
         self.handler_class = handler_class or DuckRequestHandler
+        self.auth_required: bool = bool(
+            handler_class.AUTH_REQUIRED if auth_required is None and handler_class is not None
+            else auth_required
+        )
+        self.auth_token: str = str(
+            auth_token if auth_token is not None else
+            (handler_class.AUTH_TOKEN if handler_class is not None else "")
+        )
         self._server = None
         self._thread = None
 
@@ -699,12 +898,20 @@ class DuckServer:
 
         显式指定非通配地址（如 127.0.0.1）时尊重调用方选择，不强行改双栈。
         """
+        server: HTTPServer
         if self.host in (DEFAULT_HOST, "::", ""):
             try:
-                return DualStackHTTPServer(("::", self.port), self.handler_class)
+                server = ThreadingDualStackHTTPServer(("::", self.port), self.handler_class)
             except OSError as e:
                 log.warning("双栈监听失败，回退 IPv4 %s: %s", DEFAULT_HOST, e)
-        return HTTPServer((self.host or DEFAULT_HOST, self.port), self.handler_class)
+                server = ThreadingHTTPServer((self.host or DEFAULT_HOST, self.port),
+                                             self.handler_class)
+        else:
+            server = ThreadingHTTPServer((self.host or DEFAULT_HOST, self.port),
+                                         self.handler_class)
+        setattr(server, "auth_required", self.auth_required)
+        setattr(server, "auth_token", self.auth_token)
+        return server
 
     def start_in_thread(self) -> threading.Thread:
         self._thread = threading.Thread(target=self.start, daemon=True)

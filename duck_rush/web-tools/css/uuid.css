@@ -1,0 +1,231 @@
+/* ============================================================
+ * uuid.css — duck-uuid Web 界面
+ * ============================================================ */
+
+:root {
+  --uuid-bg: #eef1f8;
+  --uuid-surface: #ffffff;
+  --uuid-surface-alt: #f7f8fc;
+  --uuid-text: #1c2030;
+  --uuid-dim: #5b6472;
+  --uuid-border: rgba(15, 23, 42, 0.14);
+  --uuid-accent: #6d4bff;
+  --uuid-accent-soft: #f1eeff;
+  --uuid-danger: #dc2626;
+  --uuid-danger-soft: rgba(220, 38, 38, 0.12);
+  --uuid-input: #ffffff;
+  --uuid-hover: #f3f1ff;
+  --uuid-toast-bg: #1f2937;
+  --uuid-toast-text: #ffffff;
+  --uuid-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="dark"] {
+  --uuid-bg: #12141d;
+  --uuid-surface: #1b1e2a;
+  --uuid-surface-alt: #232736;
+  --uuid-text: #e7e9ee;
+  --uuid-dim: #9aa0ad;
+  --uuid-border: rgba(255, 255, 255, 0.13);
+  --uuid-accent: #9b84ff;
+  --uuid-accent-soft: #2b2547;
+  --uuid-danger: #f87171;
+  --uuid-danger-soft: rgba(248, 113, 113, 0.15);
+  --uuid-input: rgba(0, 0, 0, 0.28);
+  --uuid-hover: rgba(155, 132, 255, 0.12);
+  --uuid-toast-bg: #111827;
+  --uuid-toast-text: #f3f4f6;
+  --uuid-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: 0; padding: 0; }
+body {
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--uuid-text);
+  background: var(--uuid-bg);
+  overflow: hidden;
+}
+
+.uuid-app { display: flex; flex-direction: column; height: 100vh; }
+
+.uuid-error {
+  padding: 8px 16px;
+  background: var(--uuid-danger-soft);
+  color: var(--uuid-danger);
+  border-bottom: 1px solid var(--uuid-border);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.uuid-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  align-content: start;
+}
+
+.uuid-card {
+  background: var(--uuid-surface);
+  border: 1px solid var(--uuid-border);
+  border-radius: 10px;
+  box-shadow: var(--uuid-shadow);
+  padding: 16px;
+  min-width: 0;
+}
+
+.uuid-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+}
+.uuid-card-head h2 { font-size: 16px; margin: 0; font-weight: 600; }
+.uuid-hint { font-size: 12px; color: var(--uuid-dim); }
+.uuid-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--uuid-surface-alt);
+  font-size: 11px;
+}
+
+.uuid-form { display: flex; flex-direction: column; gap: 12px; }
+.uuid-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.uuid-grid-name { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.uuid-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.uuid-field > span { font-size: 12px; color: var(--uuid-dim); font-weight: 600; }
+
+.uuid-input, .uuid-select {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--uuid-border);
+  border-radius: 6px;
+  background: var(--uuid-input);
+  color: var(--uuid-text);
+  font: inherit;
+  min-width: 0;
+}
+.uuid-input:focus, .uuid-select:focus {
+  outline: 2px solid var(--uuid-accent);
+  outline-offset: -1px;
+}
+.uuid-textarea { resize: vertical; min-height: 96px; font-family: monospace; font-size: 13px; }
+
+.uuid-conditional {
+  padding: 10px 12px;
+  border: 1px dashed var(--uuid-border);
+  border-radius: 8px;
+  background: var(--uuid-surface-alt);
+}
+
+.uuid-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.uuid-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 7px 13px;
+  border: 1px solid var(--uuid-border);
+  border-radius: 6px;
+  background: var(--uuid-surface);
+  color: var(--uuid-text);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.uuid-btn:hover { background: var(--uuid-hover); }
+.uuid-btn:focus-visible { outline: 2px solid var(--uuid-accent); outline-offset: 1px; }
+.uuid-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.uuid-btn.primary { background: var(--uuid-accent); border-color: var(--uuid-accent); color: #fff; }
+.uuid-btn.primary:hover { filter: brightness(1.08); }
+.uuid-btn.small { padding: 3px 9px; font-size: 12px; }
+.uuid-meta { margin-left: auto; font-size: 12px; color: var(--uuid-dim); }
+
+.uuid-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.uuid-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--uuid-border);
+  border-left: 3px solid var(--uuid-accent);
+  border-radius: 6px;
+  background: var(--uuid-surface-alt);
+}
+.uuid-row-value {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.uuid-row-meta {
+  font-size: 11px;
+  color: var(--uuid-dim);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.uuid-row.error {
+  border-left-color: var(--uuid-danger);
+  background: var(--uuid-danger-soft);
+  color: var(--uuid-danger);
+}
+.uuid-row.error .uuid-row-value { word-break: break-all; }
+.uuid-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--uuid-dim);
+  border: 1px dashed var(--uuid-border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.uuid-toast {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  padding: 10px 18px;
+  background: var(--uuid-toast-bg);
+  color: var(--uuid-toast-text);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  z-index: 9999;
+  font-size: 13px;
+}
+.uuid-toast.error { background: var(--uuid-danger); }
+
+@media (max-width: 960px) {
+  .uuid-main { grid-template-columns: 1fr; }
+  body { overflow: auto; }
+  .uuid-app { height: auto; min-height: 100vh; }
+}
+@media (max-width: 600px) {
+  .uuid-grid, .uuid-grid-name { grid-template-columns: 1fr; }
+  .uuid-meta { margin-left: 0; width: 100%; }
+}

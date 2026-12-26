@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web 终端 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../lib/@xterm/xterm/5.5.0/xterm.css">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/terminal.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="term-app">
+    <div data-topbar='{"brand":"💻 Web 终端","items":[{"id":"termStatus","text":"连接中…","variant":"subtitle"}],"actions":[{"id":"btnToggleSidebar","text":"☰ 会话列表","title":"显示或隐藏左侧会话列表","variant":"ghost"},{"id":"btnNewSession","text":"＋ 新会话","title":"新建一个终端会话","variant":"ghost"},{"id":"btnClear","text":"清屏","title":"清空终端显示","variant":"ghost"},{"id":"btnFontMinus","text":"A-","title":"缩小字号","variant":"ghost"},{"id":"btnFontPlus","text":"A+","title":"放大字号","variant":"ghost"},{"id":"btnCloseSession","text":"关闭会话","title":"终止当前 shell 会话","variant":"ghost"},{"id":"btnTheme","text":"🌙 深色","title":"切换明暗主题","variant":"ghost","standalone":true}]}'></div>
+
+    <div class="term-bar">
+        <label class="term-field">
+            <span>Shell</span>
+            <select class="term-select" id="selShell" aria-label="Shell 类型"></select>
+        </label>
+        <label class="term-field term-field-grow">
+            <span>工作目录</span>
+            <input class="term-input" id="inpCwd" type="text" autocomplete="off"
+                   placeholder="留空使用默认工作目录（支持 ~ 与相对路径）">
+        </label>
+        <button class="term-btn primary" type="button" id="btnOpen">启动新终端</button>
+        <span class="term-meta" id="termMeta"></span>
+    </div>
+
+    <div class="term-error" id="termError" hidden role="alert"></div>
+
+    <div class="term-workspace" id="termWorkspace">
+        <aside class="term-sidebar" id="termSidebar" aria-label="会话列表">
+            <div class="term-sidebar-head">
+                <span class="term-sidebar-title" id="termSidebarTitle">会话列表</span>
+                <div class="term-sidebar-actions">
+                    <button class="term-icon-btn" type="button" id="btnSidebarAdd" title="新建会话">＋</button>
+                    <button class="term-icon-btn" type="button" id="btnSidebarCollapse" title="折叠会话列表">⟨</button>
+                    <button class="term-icon-btn" type="button" id="btnSidebarClose" title="关闭会话列表">×</button>
+                </div>
+            </div>
+            <div class="term-session-list" id="termSessionList" role="list"></div>
+            <div class="term-sidebar-foot" id="termSidebarFoot">点击会话切换 · × 关闭会话</div>
+        </aside>
+
+        <main class="term-main" id="termContainer">
+            <div class="term-viewport" id="terminal"></div>
+        </main>
+    </div>
+</div>
+
+<script src="../lib/@xterm/xterm/5.5.0/xterm.js"></script>
+<script src="../lib/@xterm/addon-fit/0.10.0/addon-fit.js"></script>
+<script src="../lib/@xterm/addon-web-links/0.11.0/addon-web-links.js"></script>
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/terminal.js"></script>
+</body>
+</html>

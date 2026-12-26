@@ -259,5 +259,117 @@ class ScriptLifecycleTest(unittest.TestCase):
         self.assertIs(CgiWorkerPool, WsgiWorkerPool)
 
 
+class AutoScaleTest(unittest.TestCase):
+    """并发请求下的按需扩容、缩容与自动扩容开关。"""
+
+    SCRIPT_TEMPLATE = (
+        "import time\n"
+        "from duck_utils.server.wsgi_util import make_app, ApiResult\n"
+        "class SlowHandler:\n"
+        "    def do_GET(self, request):\n"
+        "        time.sleep(__SLEEP__)\n"
+        "        return ApiResult.ok(data='ok')\n"
+        "app = make_app(SlowHandler, '/api/slow')\n"
+    )
+
+    def _write_script(self, directory: str, sleep: float = 0.4) -> str:
+        path = os.path.join(directory, "slow.py")
+        with open(path, "w", encoding="utf-8") as fp:
+            fp.write(self.SCRIPT_TEMPLATE.replace("__SLEEP__", str(sleep)))
+        stamp = time.time_ns() + 10 ** 7
+        os.utime(path, ns=(stamp, stamp))
+        return path
+
+    def _make_pool(self, workers: int = 1, idle_seconds: float = 300,
+                   auto_scale: bool = True) -> WsgiWorkerPool:
+        return WsgiWorkerPool(
+            workers=workers, timeout=20, idle_seconds=idle_seconds,
+            preload=["duck_utils.server.wsgi_util"], auto_scale=auto_scale,
+        )
+
+    def _run_concurrent(self, pool: WsgiWorkerPool, script: str,
+                        count: int) -> list:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def call(_: int) -> int:
+            status, _headers, output = pool.execute(
+                script, make_env(), b"", os.path.dirname(script)
+            )
+            self.assertEqual(status, 200, output[:200])
+            return status
+
+        with ThreadPoolExecutor(max_workers=count) as executor:
+            return list(executor.map(call, range(count)))
+
+    def test_auto_scale_under_concurrency(self) -> None:
+        """全部 worker 忙碌时自动扩容，并发请求全部成功。"""
+        pool = self._make_pool()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                # 执行时长需明显大于 Windows spawn 开销，确保并发请求同时处于忙碌态。
+                script = self._write_script(d, 1.5)
+                self._run_concurrent(pool, script, 4)
+                stats = pool.stats()
+                self.assertEqual(stats["workers"], 4)
+                self.assertEqual(stats["min_workers"], 1)
+                self.assertTrue(stats["auto_scale"])
+                self.assertEqual(stats["requests"], 4)
+        finally:
+            pool.shutdown()
+
+    def test_auto_scale_can_be_disabled(self) -> None:
+        """关闭自动扩容时，槽数固定在初始值。"""
+        pool = self._make_pool(auto_scale=False)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                script = self._write_script(d, 0.05)
+                self._run_concurrent(pool, script, 4)
+                stats = pool.stats()
+                self.assertEqual(stats["workers"], 1)
+                self.assertFalse(stats["auto_scale"])
+        finally:
+            pool.shutdown()
+
+    def test_scale_down_after_idle(self) -> None:
+        """扩容出的多余槽位空闲超时后缩回 min_workers。"""
+        pool = self._make_pool(idle_seconds=300)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                script = self._write_script(d, 1.5)
+                self._run_concurrent(pool, script, 3)
+                self.assertEqual(pool.stats()["workers"], 3)
+            pool.idle_seconds = 0.3
+            time.sleep(0.5)
+            self.assertGreaterEqual(pool.reap_idle(), 3)
+            stats = pool.stats()
+            self.assertEqual(stats["workers"], 1)
+            self.assertEqual(stats["min_workers"], 1)
+        finally:
+            pool.shutdown()
+
+    def test_stats_during_concurrent_requests(self) -> None:
+        """并发请求期间读取统计不会造成协议错乱或异常。"""
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = self._make_pool()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                script = self._write_script(d, 0.1)
+                futures: list = []
+                with ThreadPoolExecutor(max_workers=6) as executor:
+                    for _ in range(4):
+                        futures.append(executor.submit(
+                            pool.execute, script, make_env(), b"", d
+                        ))
+                    for _ in range(4):
+                        futures.append(executor.submit(pool.stats))
+                    for future in futures:
+                        result = future.result()
+                        if isinstance(result, tuple):
+                            self.assertEqual(result[0], 200, result[2][:200])
+        finally:
+            pool.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -158,6 +158,30 @@
         return null;
     }
 
+    /** 把 iframe 内绝对地址规范化为工具中心统一的相对页面路径（pages/...），跨域或非工具页返回 null */
+    function normalizeFrameUrl(frameHref, shellHref) {
+        if (!frameHref || !shellHref) { return null; }
+        try {
+            var base = new URL(shellHref);
+            var resolved = new URL(frameHref, base);
+            if (resolved.origin !== base.origin) { return null; }
+            var shellDir = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1);
+            if (resolved.pathname.indexOf(shellDir) !== 0) { return null; }
+            // 剥离免登录 token，避免 iframe 子页 URL 与外壳历史状态不一致
+            var search = resolved.search;
+            if (/[?&]token=/.test(search)) {
+                var params = new URLSearchParams(search);
+                params.delete('token');
+                var left = params.toString();
+                search = left ? '?' + left : '';
+            }
+            var rel = decodeURI(resolved.pathname.slice(shellDir.length) + search + resolved.hash);
+            return rel.indexOf('pages/') === 0 ? rel : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     function scoreEntry(entry, query) {
         var q = String(query || '').toLowerCase().trim();
         if (!q) { return 1; }
@@ -580,6 +604,7 @@
         scoreText: scoreText,
         buildPageIndex: buildPageIndex,
         findEntryByUrl: findEntryByUrl,
+        normalizeFrameUrl: normalizeFrameUrl,
         scoreEntry: scoreEntry,
         matchPages: matchPages,
         matchCommands: matchCommands,

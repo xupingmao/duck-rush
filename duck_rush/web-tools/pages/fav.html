@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件收藏夹 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/fav.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="fav-app">
+    <div data-topbar='{"brand":"⭐ 文件收藏夹","items":[{"id":"favStats","text":"加载中…","variant":"subtitle"}],"actions":[{"id":"btnTheme","text":"🌙 深色","title":"切换明暗主题","variant":"ghost","standalone":true},{"id":"btnRefresh","text":"↻ 刷新","title":"刷新数据","variant":"ghost"}]}'></div>
+
+    <div class="fav-error" id="favError" hidden role="alert"></div>
+
+    <main class="fav-main">
+        <form class="fav-add-panel" id="addForm" autocomplete="off">
+            <div class="fav-section-title">添加收藏</div>
+            <div class="fav-add-row">
+                <textarea class="fav-input fav-textarea" id="inpPaths" rows="2"
+                          placeholder="输入一个或多个文件 / 目录路径，每行一条（支持 ~ 与相对路径）…"></textarea>
+                <button class="fav-btn primary" type="submit" id="btnAdd">＋ 添加</button>
+            </div>
+            <div class="fav-hint">按规范化绝对路径去重，与 <code>duck-fav add</code> 共享同一份收藏数据</div>
+        </form>
+
+        <div class="fav-toolbar">
+            <div class="fav-search-row">
+                <input class="fav-input" id="inpSearch" type="search"
+                       placeholder="搜索路径（支持正则）…" autocomplete="off">
+                <select class="fav-select" id="selMode" title="搜索模式" aria-label="搜索模式">
+                    <option value="auto">智能</option>
+                    <option value="regex">正则</option>
+                    <option value="contains">包含</option>
+                </select>
+                <select class="fav-select fav-select-filter" id="selFilter" title="类型筛选" aria-label="类型筛选">
+                    <option value="all">全部</option>
+                    <option value="dir">目录</option>
+                    <option value="file">文件</option>
+                    <option value="missing">不存在</option>
+                </select>
+            </div>
+            <div class="fav-toolbar-right">
+                <span class="fav-list-meta" id="listMeta">0 项</span>
+                <button class="fav-btn danger" type="button" id="btnClear">清空全部</button>
+            </div>
+        </div>
+
+        <div class="fav-list" id="favList" aria-label="收藏列表"></div>
+    </main>
+</div>
+
+<div class="fav-toast" id="favToast" hidden role="status"></div>
+
+<div class="fav-modal-overlay" id="confirmModal" hidden>
+    <div class="fav-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="fav-modal-head">
+            <h3 id="confirmTitle">确认</h3>
+            <button class="fav-icon-btn" id="btnConfirmClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="fav-modal-message" id="confirmMessage"></p>
+        <div class="fav-modal-actions">
+            <button class="fav-btn" type="button" id="btnConfirmCancel">取消</button>
+            <button class="fav-btn danger" type="button" id="btnConfirmOk">确定</button>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/fav.js"></script>
+</body>
+</html>

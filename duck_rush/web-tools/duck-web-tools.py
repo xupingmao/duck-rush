@@ -45,7 +45,7 @@ import signal
 from typing import Any, List, NamedTuple, Optional
 
 # 服务端实现已迁入 duck_utils.server，按标准包路径导入
-from duck_utils.server import server_launcher
+from duck_utils.server import auth_util, server_launcher
 from duck_utils.server.duck_server import DEFAULT_PORT, PORT_ENV_VAR, resolve_port
 
 
@@ -65,6 +65,12 @@ def get_web_tools_dir() -> str:
 
 def get_server_script() -> str:
     return os.path.join(get_web_tools_dir(), "duck-server.py")
+
+
+def build_access_url(port: int, path: str = "/index.html") -> str:
+    """构造免登录访问地址：从 token 文件读取生效令牌并拼接查询参数。"""
+    url = "http://localhost:%d%s" % (port, path)
+    return auth_util.browser_url(url, auth_util.read_token_file())
 
 
 # 进程 PID 持久化：按端口一个文件，放在命令专属数据目录
@@ -413,7 +419,7 @@ def start_http_server(
     if _server_process is None:
         return None
     print(f"服务器目录: {web_tools_dir}")
-    print(f"访问地址: http://localhost:{port}/index.html")
+    print(f"访问地址: {build_access_url(port)}")
     return _server_process
 
 
@@ -495,7 +501,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"使用文件协议打开: {url}")
         return 0 if open_browser(url) else 1
 
-    url = f"http://localhost:{port}/index.html"
+    url = build_access_url(port)
     if is_restart:
         if not stop_existing_server(port):
             return 1
@@ -511,6 +517,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0 if open_browser(url) else 1
         return 1
 
+    # 新启动的服务可能刚刚写入/更新 token 文件，打开浏览器前重新读取一次
+    url = build_access_url(port)
     if not open_browser(url):
         # 浏览器打开失败时清理刚启动的服务器，避免留下无用的后台进程
         _stop_server()

@@ -181,6 +181,10 @@
         if (document.activeElement !== els.inpIdle) { els.inpIdle.value = stats.idle_seconds; }
         if (document.activeElement !== els.inpMaxEntries) { els.inpMaxEntries.value = stats.max_entries; }
         if (document.activeElement !== els.inpTimeout) { els.inpTimeout.value = stats.timeout; }
+        if (typeof stats.auto_scale === 'boolean' &&
+            document.activeElement !== els.chkAutoScale) {
+            els.chkAutoScale.checked = stats.auto_scale;
+        }
     }
 
     function load(silent) {
@@ -230,6 +234,11 @@
             if (!isNaN(idle)) { configPayload.idle_seconds = idle; }
             if (!isNaN(maxEntries)) { configPayload.max_entries = maxEntries; }
             if (!isNaN(timeout)) { configPayload.timeout = timeout; }
+            var autoScale = !!els.chkAutoScale.checked;
+            var autoScaleNeeded = state.payload && state.payload.stats &&
+                typeof state.payload.stats.auto_scale === 'boolean' &&
+                autoScale !== state.payload.stats.auto_scale;
+            if (autoScaleNeeded) { configPayload.auto_scale = autoScale; }
             var resizeNeeded = !isNaN(workers) && state.payload && state.payload.stats &&
                 workers !== state.payload.stats.workers;
             var configNeeded = Object.keys(configPayload).length > 1;
@@ -304,6 +313,7 @@
             inpIdle: byId('inpIdle'),
             inpMaxEntries: byId('inpMaxEntries'),
             inpTimeout: byId('inpTimeout'),
+            chkAutoScale: byId('chkAutoScale'),
             btnReapIdle: byId('btnReapIdle'),
             btnReapForce: byId('btnReapForce'),
             btnClearCache: byId('btnClearCache'),

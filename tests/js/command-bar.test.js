@@ -95,6 +95,25 @@ test('findEntryByUrl supports exact and encoded URLs', () => {
     assert.strictEqual(CB.findEntryByUrl(entries, 'pages/missing.html'), null);
 });
 
+test('normalizeFrameUrl resolves iframe URLs to configured page paths', () => {
+    const shell = 'http://localhost:8000/index.html?page=pages%2Fhome.html';
+    assert.strictEqual(CB.normalizeFrameUrl('http://localhost:8000/pages/markdown.html', shell), 'pages/markdown.html');
+    assert.strictEqual(CB.normalizeFrameUrl('http://localhost:8000/pages/scripts/scripts.html?lang=js', shell),
+        'pages/scripts/scripts.html?lang=js');
+    assert.strictEqual(CB.normalizeFrameUrl('pages/json.html', shell), 'pages/json.html');
+    assert.strictEqual(CB.normalizeFrameUrl('http://localhost:8000/pages/terminal.html?token=abc123', shell),
+        'pages/terminal.html');
+    assert.strictEqual(CB.normalizeFrameUrl('http://localhost:8000/pages/terminal.html?lang=js&token=abc123', shell),
+        'pages/terminal.html?lang=js');
+    assert.strictEqual(CB.normalizeFrameUrl('file:///C:/tools/index.html', 'file:///C:/tools/index.html'), null);
+    assert.strictEqual(CB.normalizeFrameUrl('file:///C:/tools/pages/markdown.html', 'file:///C:/tools/index.html'),
+        'pages/markdown.html');
+    assert.strictEqual(CB.normalizeFrameUrl('https://example.com/pages/markdown.html', shell), null);
+    assert.strictEqual(CB.normalizeFrameUrl('http://localhost:8000/api/wsgi/dict.py', shell), null);
+    assert.strictEqual(CB.normalizeFrameUrl('about:blank', shell), null);
+    assert.strictEqual(CB.normalizeFrameUrl('', shell), null);
+});
+
 test('matchPages returns ranked matches and respects limit', () => {
     const entries = CB.buildPageIndex(MENU_CONFIG);
     const md = CB.matchPages(entries, 'markdown');

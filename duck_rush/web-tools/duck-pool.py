@@ -95,6 +95,11 @@ def build_parser() -> argparse.ArgumentParser:
     config.add_argument("--idle-seconds", type=float, default=None, help="空闲回收时长（秒）")
     config.add_argument("--max-entries", type=int, default=None, help="单 worker 脚本缓存上限")
     config.add_argument("--timeout", type=float, default=None, help="请求超时（秒）")
+    scale = config.add_mutually_exclusive_group()
+    scale.add_argument("--auto-scale", dest="auto_scale", action="store_true",
+                       default=None, help="开启按需自动扩容（默认开启）")
+    scale.add_argument("--no-auto-scale", dest="auto_scale", action="store_false",
+                       help="关闭按需自动扩容，仅保留固定 worker 数")
     sub.add_parser("open", parents=[sub_common], help="在浏览器打开 Web 管理页面")
     return parser
 
@@ -289,7 +294,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif args.command == "config":
         method = "POST"
         payload = {"action": "configure"}
-        for key in ("idle_seconds", "max_entries", "timeout"):
+        for key in ("idle_seconds", "max_entries", "timeout", "auto_scale"):
             value = getattr(args, key)
             if value is not None:
                 payload[key] = value

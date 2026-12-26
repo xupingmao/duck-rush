@@ -43,6 +43,12 @@ def record_opened(opened: List[str]) -> Any:
 
 
 class DuckWebToolsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # 隔离本机 token 文件，保证 URL 断言确定性
+        patcher = patch.object(mod.auth_util, "read_token_file", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_is_port_in_use(self) -> None:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
@@ -67,6 +73,26 @@ class DuckWebToolsTest(unittest.TestCase):
                 rc = mod.main()
             self.assertEqual(rc, 0)
             self.assertEqual(opened, ["http://localhost:%d/index.html" % port])
+            start.assert_not_called()
+        finally:
+            listener.close()
+
+    def test_occupied_port_appends_token_from_file(self) -> None:
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        opened: List[str] = []
+        try:
+            with patch.object(mod.auth_util, "read_token_file",
+                              return_value="file-token-123456"), \
+                    patch.object(mod, "open_browser", side_effect=record_opened(opened)), \
+                    patch.object(mod, "start_http_server") as start, \
+                    patch.object(sys, "argv", ["duck-web-tools.py", "--port", str(port)]):
+                rc = mod.main()
+            self.assertEqual(rc, 0)
+            self.assertEqual(opened,
+                             ["http://localhost:%d/index.html?token=file-token-123456" % port])
             start.assert_not_called()
         finally:
             listener.close()

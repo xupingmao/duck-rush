@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-duck-fav —— 文件收藏夹 CLI（JSONL 存储）。
+duck-fav —— 文件收藏夹 CLI（JSONL 存储，CLI 与 Web 界面共用数据）。
 
 子命令:
   add <路径> [路径...]   收藏一个或多个文件 / 目录（按规范化绝对路径去重）
@@ -9,6 +9,7 @@ duck-fav —— 文件收藏夹 CLI（JSONL 存储）。
   list                   列出全部收藏（每行 "#id<TAB>路径"，按路径名称排序）
   clear                  清空收藏（-y 跳过确认）
   select                 进入 TUI 选择收藏项（参考 duck-chdir 协议）
+  web [关键词]            打开 Web 收藏夹界面（--port / --no-browser）
 
 无参数直接运行 `duck-fav` 等价于 `duck-fav select`，进入交互式选择模式
 （结果通过 stdout 或 --result-file 输出，供 duck-cli 等调用方解析并切换目录）。
@@ -23,7 +24,7 @@ select 结果协议（供调用方 duck-cli 解析，与 duck-chdir 一致）:
 
 存储位置: get_command_data_dir("duck-fav")/bookmarks.jsonl，
 每行一个 JSON 对象 {"id": 整数, "path": "绝对路径"}（id 为唯一整型编号，
-旧记录（无 id）在首次 list/add/rm 时自动补齐）。
+旧记录（无 id）在首次 list/add/rm 时自动补齐）；可用 DUCK_FAV_FILE 覆盖路径。
 
 用法:
   duck-fav add ./notes.txt
@@ -32,15 +33,20 @@ select 结果协议（供调用方 duck-cli 解析，与 duck-chdir 一致）:
   duck-fav rm --id 3
   duck-fav clear -y
   duck-fav select
+  duck-fav web
 
 说明:
   -h/--help 必须无副作用（不读写文件、不启动 TUI），放 main 最开头直接退出。
 """
 import argparse
 import os
+import platform
+import subprocess
 import sys
+import time
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Any, List, Optional
+from urllib.parse import quote
 
 from prompt_toolkit import Application
 from prompt_toolkit.formatted_text import FormattedText
@@ -51,26 +57,30 @@ from prompt_toolkit.styles import Style
 
 from duck_utils.jsonl_util import JsonlStore
 from duck_utils.os_util import get_command_data_dir
+from duck_utils.server.fav_util import (
+    DATA_FILENAME,
+    FAV_FILE_ENV,
+    add_paths,
+    clear_records,
+    fav_display as _display,
+    fav_key as _key,
+    next_id as _next_id,
+    new_store,
+    read_records as _read_records,
+    remove_records,
+)
 
 
 def _store() -> JsonlStore:
-    """返回收藏夹的 JsonlStore（文件不存在时由 JsonlStore 自动创建）。"""
-    path = os.path.join(get_command_data_dir("duck-fav"), "bookmarks.jsonl")
-    return JsonlStore(path)
+    """返回收藏夹的 JsonlStore（文件不存在时由 JsonlStore 自动创建）。
 
-
-def _key(path: str) -> str:
-    """去重 / 匹配键：展开 ~、规范化并统一大小写。
-
-    Windows 文件系统大小写不敏感，统一 normcase 后 C:\\a 与 c:\\a 视为同一文件，
-    避免同一文件因大小写差异被重复收藏。
+    设置 DUCK_FAV_FILE 时与 Web 接口指向同一文件；否则使用命令专属数据目录
+    （保留 get_command_data_dir 可替换以便单测隔离）。
     """
-    return os.path.normcase(os.path.abspath(os.path.expanduser(path)))
-
-
-def _display(path: str) -> str:
-    """存储用的展示路径：保留原始大小写（更贴近资源管理器 / ls 显示）。"""
-    return os.path.abspath(os.path.expanduser(path))
+    if os.environ.get(FAV_FILE_ENV, "").strip():
+        return new_store()
+    path = os.path.join(get_command_data_dir("duck-fav"), DATA_FILENAME)
+    return JsonlStore(path)
 
 
 def _all_paths(store: JsonlStore) -> List[str]:
@@ -81,71 +91,20 @@ def _all_paths(store: JsonlStore) -> List[str]:
     )
 
 
-def _read_records(store: JsonlStore) -> List[dict]:
-    """读取全部收藏记录, 并为缺少 id 的旧记录补齐顺序 id（原地写回）。
-
-    返回的每个 dict 都包含 "id"(int) 与 "path" 字段, 供 list / rm --id 使用。
-    """
-    recs = store.read_all()
-    if any("id" not in r for r in recs):
-        used: set = set()
-        nxt = 1
-        for r in recs:
-            rid = r.get("id")
-            if isinstance(rid, int):
-                used.add(rid)
-        for r in recs:
-            if "id" not in r:
-                while nxt in used:
-                    nxt += 1
-                r["id"] = nxt
-                used.add(nxt)
-        store.write_all(recs, atomic=True)
-    return recs
-
-
-def _next_id(recs: List[dict]) -> int:
-    """在已有记录基础上, 返回下一个未被占用的整型 id。"""
-    used = set(r.get("id") for r in recs if isinstance(r.get("id"), int))
-    nxt = 1
-    while nxt in used:
-        nxt += 1
-    return nxt
-
-
 def cmd_add(store: JsonlStore, paths: List[str]) -> int:
-    recs = _read_records(store)
-    existing = set(_key(r.get("path", "")) for r in recs)
-    nxt = _next_id(recs)
-    added = 0
-    for p in paths:
-        key = _key(p)
-        if key in existing:
-            continue
-        disp = _display(p)
-        store.append({"id": nxt, "path": disp})
-        existing.add(key)
-        print("已收藏 [#%d]: %s" % (nxt, disp))
-        nxt += 1
-        added += 1
-    if added == 0:
+    added = add_paths(store, paths)
+    for rec in added:
+        print("已收藏 [#%s]: %s" % (rec["id"], rec["path"]))
+    if not added:
         print("无新增（全部已存在）")
     return 0
 
 
 def cmd_rm(store: JsonlStore, paths: List[str], ids: Optional[List[int]] = None) -> int:
-    recs = _read_records(store)
-    if ids:
-        idset = set(ids)
-        kept = [r for r in recs if r.get("id") not in idset]
-    else:
-        targets = set(_key(p) for p in paths)
-        kept = [r for r in recs if _key(r.get("path", "")) not in targets]
-    removed = len(recs) - len(kept)
+    removed = remove_records(store, paths, ids)
     if removed == 0:
         print("未找到匹配项")
         return 0
-    store.write_all(kept, atomic=True)
     print("已取消收藏 %d 项" % removed)
     return 0
 
@@ -166,8 +125,78 @@ def cmd_clear(store: JsonlStore, yes: bool) -> int:
         if ans != "y":
             print("已取消")
             return 0
-    store.write_all([], atomic=True)
+    clear_records(store)
     print("已清空收藏")
+    return 0
+
+
+def _tool_dir() -> str:
+    """返回 web-tools 目录（页面与 WSGI 脚本所在目录）。"""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web-tools")
+
+
+def _open_browser(url: str) -> bool:
+    """跨平台打开浏览器。"""
+    system = platform.system()
+    try:
+        if system == "Windows":
+            subprocess.run(["start", "", url], shell=True, check=True)
+        elif system == "Darwin":
+            subprocess.run(["open", url], check=True)
+        elif system == "Linux":
+            subprocess.run(["xdg-open", url], check=True)
+        else:
+            print("错误: 不支持的操作系统 %s" % system, file=sys.stderr)
+            return False
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print("无法打开浏览器: %s" % exc, file=sys.stderr)
+        return False
+    return True
+
+
+_server_process: Optional[subprocess.Popen[Any]] = None
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    """复用 duck-server 打开收藏夹 Web 界面（可带搜索词定位）。"""
+    global _server_process
+
+    from duck_utils.server import server_launcher
+    from duck_utils.server.duck_server import resolve_port
+
+    port = resolve_port(args.port)
+    url = "http://localhost:%d/pages/fav.html" % port
+    if args.q:
+        url += "?q=" + quote(args.q, safe="")
+    tool_dir = _tool_dir()
+    server_script = os.path.join(tool_dir, "duck-server.py")
+
+    if server_launcher.is_port_in_use(port):
+        print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+        return 0 if (args.no_browser or _open_browser(url)) else 1
+
+    _server_process = server_launcher.start_server(port, server_script, cwd=tool_dir)
+    if _server_process is None:
+        if server_launcher.is_port_in_use(port):
+            print("复用已运行的 duck-server (端口 %d)，直接打开浏览器: %s" % (port, url))
+            return 0 if (args.no_browser or _open_browser(url)) else 1
+        return 1
+
+    if not args.no_browser and not _open_browser(url):
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        return 1
+
+    print("收藏夹 Web 界面地址: " + url)
+    print("按 Ctrl+C 停止服务")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\n正在停止 duck-fav Web 服务...")
+        server_launcher.stop_server(_server_process)
+        _server_process = None
+        print("服务已停止")
     return 0
 
 
@@ -185,12 +214,12 @@ class FavEntry:
 
 _STYLE_FAV = Style.from_dict(
     {
-        "title": "ansigreen bold",
-        "dir": "ansicyan",
+        "title": "ansibrightgreen bold",
+        "dir": "ansibrightcyan",
         "file": "ansiwhite",
-        "missing": "ansired",
+        "missing": "ansibrightred",
         "selected": "reverse",
-        "toolbar": "ansigray",
+        "toolbar": "ansibrightblack",
     }
 )
 
@@ -335,7 +364,7 @@ def main() -> None:
         sys.exit(0)
 
     parser = argparse.ArgumentParser(
-        description="文件收藏夹 CLI（JSONL 存储）",
+        description="文件收藏夹 CLI（JSONL 存储，CLI 与 Web 共用数据）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command")
@@ -357,7 +386,16 @@ def main() -> None:
     p_select.add_argument("--result-file", default=None,
                           help="将选择结果写入该文件（供调用方读取）；不传则打印到 stdout")
 
+    p_web = sub.add_parser("web", help="打开 Web 收藏夹界面")
+    p_web.add_argument("q", nargs="?", default=None, help="打开时自动填入的搜索词")
+    p_web.add_argument("--port", "-p", type=int, default=None,
+                       help="服务端口(默认继承 DUCK_SERVER_PORT/8000)")
+    p_web.add_argument("--no-browser", action="store_true", help="只启动服务，不打开浏览器")
+
     args = parser.parse_args()
+    if args.command == "web":
+        sys.exit(cmd_web(args))
+
     store = _store()
     if not args.command:
         # 无参数直接运行等价于 `duck-fav select`：进入交互式选择（供 duck-cli 直接调用）

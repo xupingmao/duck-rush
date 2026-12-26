@@ -64,6 +64,10 @@
                     <span>请求超时 (秒)</span>
                     <input class="pool-input" id="inpTimeout" type="number" min="1" max="600" step="1">
                 </label>
+                <label class="pool-field pool-field-check" title="全部 worker 忙碌时自动扩容，空闲后缩回">
+                    <input id="chkAutoScale" type="checkbox" checked>
+                    <span>按需自动扩容</span>
+                </label>
                 <button class="pool-btn primary" id="btnSaveConfig" type="submit">应用配置</button>
             </form>
         </section>

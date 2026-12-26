@@ -116,6 +116,13 @@ const menuConfig = [
         description: "用于转换和操作时间戳的工具，方便时间计算和显示。"
     },
     {
+        id: 'uuid-tool',
+        name: 'UUID 生成器',
+        url: 'pages/uuid.html',
+        icon: "🆔",
+        description: "生成与解析 UUID：支持 v1/v3/v4/v5/v7、多种输出格式、命名空间命名与批量校验，与 duck-uuid CLI 共用核心。需要以 HTTP 模式启动。"
+    },
+    {
         id: 'calculator',
         name: '计算器',
         icon: "🔢",
@@ -281,6 +288,20 @@ const menuConfig = [
         icon: "📖",
         url: "pages/dict.html",
         description: "查看与编辑 duck-dict 键值字典：按 key 正则/子串搜索、值的追加/覆盖/单行编辑、重命名与删除，与 duck-dict CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+    },
+    {
+        id: "fav",
+        name: "文件收藏夹",
+        icon: "⭐",
+        url: "pages/fav.html",
+        description: "查看与管理 duck-fav 收藏的文件和目录：批量添加、路径搜索与类型筛选、打开/复制路径、在 Web 终端打开收藏文件夹、删除与清空，与 duck-fav CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+    },
+    {
+        id: "terminal",
+        name: "Web 终端",
+        icon: "💻",
+        url: "pages/terminal.html",
+        description: "基于 xterm.js 的交互式本机终端：支持 cmd / PowerShell / bash、明暗主题、字号与窗口自适应、多会话恢复，仅本机访问。需要以 HTTP 模式启动。"
     },
     {
         id: "settings",

@@ -82,9 +82,13 @@ class FakePool:
 
     def configure(self, idle_seconds: Optional[float] = None,
                   max_entries: Optional[int] = None,
-                  timeout: Optional[float] = None) -> Dict[str, Any]:
-        self.calls.append(("configure", idle_seconds, max_entries, timeout))
-        return {"idle_seconds": idle_seconds, "max_entries": max_entries, "timeout": timeout}
+                  timeout: Optional[float] = None,
+                  auto_scale: Optional[bool] = None) -> Dict[str, Any]:
+        self.calls.append(("configure", idle_seconds, max_entries, timeout, auto_scale))
+        return {
+            "idle_seconds": idle_seconds, "max_entries": max_entries,
+            "timeout": timeout, "auto_scale": auto_scale,
+        }
 
 
 class PoolUtilUnitTest(unittest.TestCase):
@@ -121,7 +125,10 @@ class PoolUtilUnitTest(unittest.TestCase):
             "idle_seconds": "120", "max_entries": "16", "timeout": "30",
         }, stub)
         self.assertEqual(result["max_entries"], 16)
-        self.assertEqual(stub.calls[-1], ("configure", 120.0, 16, 30.0))
+        self.assertEqual(stub.calls[-1], ("configure", 120.0, 16, 30.0, None))
+        self.assertEqual(pool_util.manage("configure", {"auto_scale": "false"}, stub)[
+            "auto_scale"], False)
+        self.assertEqual(stub.calls[-1], ("configure", None, None, None, False))
         self.assertEqual(stub.calls[0], ("restart_worker", None))
         self.assertEqual(stub.calls[1], ("restart_worker", 1))
         self.assertEqual(stub.calls[2], ("reap_idle", True))
@@ -275,6 +282,18 @@ class PoolHttpAndCliTest(unittest.TestCase):
             if srv.is_running:
                 srv.stop()
             os.chdir(old_cwd)
+
+    def test_http_server_threading(self) -> None:
+        """HTTP 服务器使用多线程模式，避免快速连点时在 HTTP 层串行排队。"""
+        from socketserver import ThreadingMixIn
+
+        srv = duck_server.DuckServer(host="127.0.0.1", port=0)
+        server = srv._create_server()
+        try:
+            self.assertIsInstance(server, ThreadingMixIn)
+            self.assertTrue(getattr(server, "daemon_threads", False))
+        finally:
+            server.server_close()
 
     def test_cli_help_has_no_side_effect(self) -> None:
         out = io.StringIO()

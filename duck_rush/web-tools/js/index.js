@@ -28,6 +28,42 @@ let frameLoadToken = 0;
 let frameLoadTimer = null;
 const FRAME_LOAD_TIMEOUT = 15000;
 
+// 免登录访问令牌透传：受限内嵌面板可能不保存 HttpOnly Cookie，
+// 需在外壳历史 URL 与 iframe 子页面 URL 中保留 ?token=，否则子页会被 303 到登录页。
+function shellToken() {
+    // 仅透传地址栏实际携带的 token；干净地址不凭空把 sessionStorage 中的令牌写回 URL
+    try {
+        return new URLSearchParams(window.location.search).get('token') || '';
+    } catch (e) {
+        return '';
+    }
+}
+
+function isLocalPageUrl(url) {
+    if (typeof url !== 'string' || !url) { return false; }
+    if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url)) {
+        try {
+            return new URL(url, window.location.href).origin === window.location.origin;
+        } catch (e) {
+            return false;
+        }
+    }
+    return !/^[a-z][a-z0-9+.-]*:/i.test(url);
+}
+
+function withShellToken(url) {
+    if (!isLocalPageUrl(url)) { return url; }
+    const token = shellToken();
+    if (!token || /[?&]token=/.test(url)) { return url; }
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(token);
+}
+
+function shellHistoryUrl(url) {
+    const page = '?page=' + encodeURIComponent(url);
+    const token = shellToken();
+    return token ? '?token=' + encodeURIComponent(token) + '&' + page.slice(1) : page;
+}
+
 // 初始化函数
 function init() {
     // 生成导航菜单
@@ -39,7 +75,11 @@ function init() {
     // 监听子页面就绪：先显示 loading，等 iframe load 后再渲染
     if (contentFrame) {
         contentFrame.addEventListener('load', handleFrameLoad);
+        contentFrame.addEventListener('load', handleFrameNavigation);
     }
+
+    // 接收 iframe 内页面发起的外壳导航请求
+    window.addEventListener('message', handleShellMessage);
 
     // 加载默认页面
     loadInitPage();
@@ -49,7 +89,7 @@ function init() {
         openNewWindowBtn.addEventListener('click', function () {
             const currentUrl = contentFrame.src;
             if (currentUrl) {
-                window.open(currentUrl, '_blank');
+                window.open(withShellToken(currentUrl), '_blank');
             }
         });
     }
@@ -90,7 +130,7 @@ function initCommandBar() {
                 pageTabs.innerHTML = '';
                 pageTabs.classList.add('hide');
             }
-            history.pushState({ url: url, title: '' }, '', `?page=${encodeURIComponent(url)}`);
+            history.pushState({ url: url, title: '' }, '', shellHistoryUrl(url));
             syncNavStack(url, '', null);
         },
         onBack: handleCommandBack
@@ -131,7 +171,7 @@ function handleCommandBack() {
             pageTabs.classList.add('hide');
         }
     }
-    history.replaceState({ url: prev.url, title: prev.title }, '', `?page=${encodeURIComponent(prev.url)}`);
+    history.replaceState({ url: prev.url, title: prev.title }, '', shellHistoryUrl(prev.url));
     if (commandBar) {
         commandBar.setStatus('已返回：' + (prev.title || prev.url), 'success');
     }
@@ -142,15 +182,134 @@ function handleCommandBack() {
  * @param {Object} entry - buildPageIndex 生成的页面项
  * @param {boolean} pushHistory - 是否写入浏览器历史记录
  */
-function navigateToEntry(entry, pushHistory) {
+function navigateToEntry(entry, pushHistory, frameUrl) {
     if (!entry || !entry.menuItem) {
         return;
     }
-    loadPage(entry.menuItem, entry.tabInfo, pushHistory);
+    loadPage(entry.menuItem, entry.tabInfo, pushHistory, frameUrl);
     const navItem = document.querySelector(entry.navSelector);
     if (navItem) {
         updateActiveNavItem(navItem);
     }
+}
+
+/**
+ * 按统一页面路径驱动外壳导航（用于 iframe 内页面请求跳转到其他工具）
+ * @param {string} url - 形如 pages/xxx.html 或 pages/xxx.html?cwd=... 的页面路径
+ * @param {boolean} pushHistory - 是否写入浏览器历史记录
+ */
+function navigateToUrl(url, pushHistory) {
+    if (!url || !window.CommandBar) {
+        return;
+    }
+    const qIndex = url.indexOf('?');
+    const pagePath = qIndex >= 0 ? url.slice(0, qIndex) : url;
+    const entries = window.CommandBar.buildPageIndex(menuConfig);
+    const entry = window.CommandBar.findEntryByUrl(entries, pagePath);
+    if (entry && entry.target === '_blank') {
+        window.open(withShellToken(url), '_blank');
+        return;
+    }
+    if (entry) {
+        navigateToEntry(entry, pushHistory !== false, url);
+    } else {
+        navigateFrame(url);
+        pageTitle.textContent = '';
+        if (pageTabs) {
+            pageTabs.innerHTML = '';
+            pageTabs.classList.add('hide');
+        }
+        if (pushHistory !== false) {
+            history.pushState({ url: url, title: '' }, '', shellHistoryUrl(url));
+            syncNavStack(url, '', null);
+        }
+    }
+}
+
+/**
+ * 同步外壳的菜单高亮、tabs、标题与 URL（不重复加载 iframe 已到达的页面）
+ * @param {string} url - 形如 pages/xxx.html 的页面路径
+ */
+function syncShellFromFrame(url) {
+    if (!url || !window.CommandBar) {
+        return;
+    }
+    const qIndex = url.indexOf('?');
+    const pagePath = qIndex >= 0 ? url.slice(0, qIndex) : url;
+    const entries = window.CommandBar.buildPageIndex(menuConfig);
+    const entry = window.CommandBar.findEntryByUrl(entries, pagePath);
+    const menuItem = entry ? entry.menuItem : null;
+    const hasTabs = !!(menuItem && menuItem.tabs && menuItem.tabs.length);
+    const title = hasTabs ? '' : (menuItem ? menuItem.name : '');
+
+    currentMenuItem = menuItem;
+    currentTabIndex = entry && entry.tabInfo ? entry.tabInfo.index : 0;
+    pageTitle.textContent = title;
+    if (pageTabs) {
+        if (hasTabs) {
+            pageTabs.classList.remove('hide');
+            updatePageTabs(menuItem);
+        } else {
+            pageTabs.innerHTML = '';
+            pageTabs.classList.add('hide');
+        }
+    }
+    const navItem = entry && entry.navSelector ? document.querySelector(entry.navSelector) : null;
+    if (navItem) {
+        updateActiveNavItem(navItem);
+    } else {
+        document.querySelectorAll('.nav-item a').forEach(item => item.classList.remove('active'));
+    }
+    history.pushState({
+        url: url,
+        title: title,
+        menuItemId: menuItem ? menuItem.id : undefined,
+        tabIndex: currentTabIndex
+    }, title, shellHistoryUrl(url));
+    syncNavStack(url, title, entry);
+}
+
+/**
+ * 处理 iframe 内页面发起的导航消息（如首页「打开工具」卡片）
+ * @param {MessageEvent} e - postMessage 事件
+ */
+function handleShellMessage(e) {
+    const d = e.data;
+    if (!d || d.source !== 'module' || d.type !== 'navigate') {
+        return;
+    }
+    if (typeof d.url !== 'string' || d.url.indexOf('pages/') !== 0) {
+        return;
+    }
+    if (contentFrame && e.source && e.source !== contentFrame.contentWindow) {
+        return;
+    }
+    navigateToUrl(d.url, true);
+}
+
+/**
+ * iframe 自身发生跳转时同步外壳菜单与 URL，避免菜单和地址栏滞后
+ */
+function handleFrameNavigation() {
+    if (!contentFrame || !window.CommandBar || !window.CommandBar.normalizeFrameUrl) {
+        return;
+    }
+    let url = null;
+    try {
+        const frameHref = contentFrame.contentWindow && contentFrame.contentWindow.location.href;
+        url = window.CommandBar.normalizeFrameUrl(frameHref, window.location.href);
+    } catch (e) {
+        // 跨域页面无法读取 location，交由子页面 postMessage 通知
+        return;
+    }
+    if (!url) {
+        return;
+    }
+    const currentUrl = (history.state && history.state.url) || new URLSearchParams(window.location.search).get('page');
+    if (url === currentUrl) {
+        return;
+    }
+    syncShellFromFrame(url);
 }
 
 /**
@@ -206,6 +365,7 @@ function handleFrameLoad() {
  * @param {string} url - 目标页面地址
  */
 function navigateFrame(url) {
+    url = withShellToken(url);
     if (!iframeContainer || !frameLoading) {
         contentFrame.src = url;
         return;
@@ -415,9 +575,11 @@ function addNavEventListeners() {
 
 // 加载默认页面
 function loadInitPage(pushHistory) {
-    // 获取当前URL参数
+    // 获取当前URL参数；page 可能携带 ?cwd= 等页面参数，匹配菜单时剥离查询串
     const params = new URLSearchParams(window.location.search);
-    const currentUrl = params.get('page');
+    const frameUrl = params.get('page');
+    const qi = frameUrl ? frameUrl.indexOf('?') : -1;
+    const currentUrl = qi >= 0 ? frameUrl.slice(0, qi) : frameUrl;
     const record = pushHistory !== false;
 
     if (currentUrl) {
@@ -427,7 +589,7 @@ function loadInitPage(pushHistory) {
         // 查找顶级菜单项
         for (const item of menuConfig) {
             if (item.url === currentUrl) {
-                loadPage(item, undefined, record);
+                loadPage(item, undefined, record, frameUrl);
                 const navItem = document.querySelector(`#nav-${item.id}`);
                 if (navItem) {
                     updateActiveNavItem(navItem);
@@ -440,7 +602,7 @@ function loadInitPage(pushHistory) {
             if (item.children) {
                 for (const child of item.children) {
                     if (child.url === currentUrl) {
-                        loadPage(child, undefined, record);
+                        loadPage(child, undefined, record, frameUrl);
                         const navItem = document.querySelector(`#${child.id} a`);
                         if (navItem) {
                             updateActiveNavItem(navItem);
@@ -454,7 +616,7 @@ function loadInitPage(pushHistory) {
                         for (const [index, tab] of child.tabs.entries()) {
                             tab.index = index;
                             if (tab.url === currentUrl) {
-                                loadPage(child, tab, record);
+                                loadPage(child, tab, record, frameUrl);
                                 const navItem = document.querySelector(`#${child.id} a`);
                                 if (navItem) {
                                     updateActiveNavItem(navItem);
@@ -473,7 +635,7 @@ function loadInitPage(pushHistory) {
                 for (const [index, tab] of item.tabs.entries()) {
                     tab.index = index;
                     if (tab.url === currentUrl) {
-                        loadPage(item, tab, record);
+                        loadPage(item, tab, record, frameUrl);
                         const navItem = document.querySelector(`#${item.id} a`);
                         if (navItem) {
                             updateActiveNavItem(navItem);
@@ -497,13 +659,13 @@ function loadInitPage(pushHistory) {
 }
 
 // 加载页面
-function loadPage(menuItem, tabInfo, pushHistory) {
+function loadPage(menuItem, tabInfo, pushHistory, frameUrl) {
     // 保存当前菜单项
     currentMenuItem = menuItem;
     currentTabIndex = 0;
 
-    // 从menuItem获取url和title
-    let url = menuItem.url;
+    // 从menuItem获取url和title；frameUrl 可用于携带 ?cwd= 等页面参数
+    let url = frameUrl || menuItem.url;
     let title = menuItem.name;
     const target = menuItem.target;
 
@@ -533,7 +695,7 @@ function loadPage(menuItem, tabInfo, pushHistory) {
     pageTitle.textContent = title;
 
     if (target) {
-        window.open(url, target);
+        window.open(withShellToken(url), target);
     } else {
         // 加载 iframe（先显示 loading，子页面 ready 后再渲染）
         navigateFrame(url);
@@ -541,9 +703,11 @@ function loadPage(menuItem, tabInfo, pushHistory) {
 
     // 更新浏览器历史记录与外壳导航栈
     if (pushHistory !== false) {
-        history.pushState({ url, title, menuItemId: menuItem?.id, tabIndex: currentTabIndex }, title, `?page=${encodeURIComponent(url)}`);
+        history.pushState({ url, title, menuItemId: menuItem?.id, tabIndex: currentTabIndex }, title, shellHistoryUrl(url));
         const entries = window.CommandBar ? window.CommandBar.buildPageIndex(menuConfig) : [];
-        const matched = window.CommandBar ? window.CommandBar.findEntryByUrl(entries, url) : null;
+        const qi = url.indexOf('?');
+        const pagePath = qi >= 0 ? url.slice(0, qi) : url;
+        const matched = window.CommandBar ? window.CommandBar.findEntryByUrl(entries, pagePath) : null;
         syncNavStack(url, title, matched);
     }
 }
@@ -593,7 +757,10 @@ function updatePageTabs(menuItem) {
                 title,
                 menuItemId: menuItem.id,
                 tabIndex: currentTabIndex
-            }, title, `?page=${encodeURIComponent(url)}`);
+            }, title, shellHistoryUrl(url));
+            const entries = window.CommandBar ? window.CommandBar.buildPageIndex(menuConfig) : [];
+            const matched = window.CommandBar ? window.CommandBar.findEntryByUrl(entries, url) : null;
+            syncNavStack(url, title, matched);
         });
 
         pageTabs.appendChild(tabElement);
