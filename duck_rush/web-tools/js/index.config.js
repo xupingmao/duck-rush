@@ -123,6 +123,13 @@ const menuConfig = [
         description: "生成与解析 UUID：支持 v1/v3/v4/v5/v7、多种输出格式、命名空间命名与批量校验，与 duck-uuid CLI 共用核心。需要以 HTTP 模式启动。"
     },
     {
+        id: 'barcode-tool',
+        name: '条码生成器',
+        icon: "🔳",
+        url: 'pages/barcode.html',
+        description: "生成二维码（QR Code）与一维条码：支持纠错级别、11 种一维码制、PNG/SVG 导出、自定义颜色与缩放静区，与 duck-code CLI 共用核心。需要以 HTTP 模式启动。"
+    },
+    {
         id: 'pass-manager',
         name: '账号密码管理',
         icon: "🔐",
@@ -177,6 +184,12 @@ const menuConfig = [
                 name: "像素编辑器",
                 description: "在画布上绘制像素画，支持铅笔/橡皮/填充/取色、网格、撤销重做、缩放，并导出 PNG 或 JSON",
                 url: "pages/pixel-editor.html"
+            },
+            {
+                id: "svg-editor",
+                name: "SVG 编辑器",
+                description: "可视化编辑矢量图形：矩形/椭圆/直线/画笔/多边形/文本、图层与属性面板、缩放平移、网格吸附、撤销重做、SVG 源码编辑与 SVG/PNG 导出，纯前端离线可用。",
+                url: "pages/svg-editor.html"
             },
             {
                 id: "image-stitch",
@@ -245,7 +258,21 @@ const menuConfig = [
         name: "Git 工作台",
         icon: "🌿",
         url: "pages/git.html",
-        description: "可视化查看工作区状态、提交历史、分支、标签与文件 diff，支持暂存/提交/拉取/推送等常用操作，与 duck-git CLI 共享核心。需要以 HTTP 模式启动。"
+        description: "可视化查看工作区状态、提交历史、分支、标签与文件 diff，并管理 git config，与 duck-git CLI 共享核心。需要以 HTTP 模式启动。",
+        tabs: [
+            {
+                id: "git-workbench-main",
+                name: "Git 工作台",
+                url: "pages/git.html",
+                description: "可视化查看工作区状态、提交历史、分支、标签与文件 diff，支持暂存/提交/拉取/推送等常用操作，与 duck-git CLI 共享核心。需要以 HTTP 模式启动。"
+            },
+            {
+                id: "git-config",
+                name: "Git 配置",
+                url: "pages/git-config.html",
+                description: "可视化管理 global/local/system 级 git config：常用设置快捷编辑、配置项增删改查、生效链与来源查看、原始配置文件语法校验保存与自动备份。需要以 HTTP 模式启动。"
+            }
+        ]
     },
     {
         id: "network",
@@ -294,7 +321,21 @@ const menuConfig = [
         name: "字典",
         icon: "📖",
         url: "pages/dict.html",
-        description: "查看与编辑 duck-dict 键值字典：按 key 正则/子串搜索、值的追加/覆盖/单行编辑、重命名与删除，与 duck-dict CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+        description: "字典与生词本管理，与 duck-dict / duck-vocab CLI 共享 JSONL 数据。需要以 HTTP 模式启动。",
+        tabs: [
+            {
+                id: "dict-kv",
+                name: "键值字典",
+                url: "pages/dict.html",
+                description: "查看与编辑 duck-dict 键值字典：按 key 正则/子串搜索、值的追加/覆盖/单行编辑、重命名与删除，与 duck-dict CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+            },
+            {
+                id: "vocab",
+                name: "生词本",
+                url: "pages/vocab.html",
+                description: "管理 duck-vocab 生词：关键词/标签/掌握状态筛选、词条增删改、标记掌握与自测复习，与 duck-vocab CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+            }
+        ]
     },
     {
         id: "fav",
@@ -306,7 +347,7 @@ const menuConfig = [
     {
         id: "terminal",
         name: "Web 终端",
-        icon: "💻",
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M12 15h5"/></svg>',
         url: "pages/terminal.html",
         description: "基于 xterm.js 的交互式本机终端：支持 cmd / PowerShell / bash、明暗主题、字号与窗口自适应、多会话恢复，仅本机访问。需要以 HTTP 模式启动。"
     },

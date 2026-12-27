@@ -6,4 +6,6 @@ textual
 prompt_toolkit
 pypinyin
 lupa
+segno
+python-barcode
 

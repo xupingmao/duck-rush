@@ -157,7 +157,8 @@ const DECLARATIVE_PAGES = [
     ['pages/calendar/calendar.html', 'Duck日历', ['btn-new', 'btn-theme', 'btn-refresh']],
     ['pages/timestamp.html', '时间戳转换器', []],
     ['pages/emoji.html', '😃 Emoji 表情选择器', []],
-    ['pages/calculator/portfolio-calculator.html', '投资组合计算器', []]
+    ['pages/calculator/portfolio-calculator.html', '投资组合计算器', []],
+    ['pages/install-user-scripts.html', '用户脚本安装工具', []]
 ];
 
 for (const [rel, brand, actionIds] of DECLARATIVE_PAGES) {
@@ -299,6 +300,7 @@ test('migrated page styles keep balanced braces and main padding', () => {
         'pages/calculator/investment-calculator.html',
         'pages/calculator/math-calculator.html',
         'pages/home.html',
+        'pages/install-user-scripts.html',
         'pages/localstorage-manager.html',
         'pages/projects/awesome-projects.html',
         'pages/text/text-codec.html',

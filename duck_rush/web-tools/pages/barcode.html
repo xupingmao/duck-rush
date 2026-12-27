@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>条码生成器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/barcode.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="bc-app">
+    <div data-topbar='{"brand":"🔳 条码生成器","items":[{"id":"bcSubtitle","text":"二维码 · PNG","variant":"subtitle"}],"actions":[{"id":"btnTheme","text":"🌙 深色","title":"切换明暗主题","variant":"ghost","standalone":true},{"id":"btnReset","text":"↻ 重置","title":"重置参数","variant":"ghost"}]}'></div>
+
+    <div class="bc-error" id="bcError" hidden role="alert"></div>
+
+    <main class="bc-main">
+        <section class="bc-card bc-config" aria-labelledby="configTitle">
+            <div class="bc-card-head">
+                <h2 id="configTitle">生成设置</h2>
+                <span class="bc-hint">与 <code>duck-code</code> CLI 共用核心</span>
+            </div>
+
+            <div class="bc-tabs bc-kind-tabs" role="tablist" aria-label="条码类型">
+                <button type="button" class="bc-tab" role="tab" data-kind="qr">二维码 (QR)</button>
+                <button type="button" class="bc-tab" role="tab" data-kind="barcode">一维码</button>
+            </div>
+
+            <form id="bcForm" class="bc-form" autocomplete="off">
+                <label class="bc-field">
+                    <span class="bc-label">内容 <span class="bc-counter" id="charCounter">0 / 1024</span></span>
+                    <textarea class="bc-textarea" id="inpText" rows="4"
+                              placeholder="输入文本、网址或条码内容…"></textarea>
+                </label>
+
+                <div class="bc-presets" id="qrPresets">
+                    <span class="bc-presets-label">快捷填充</span>
+                    <button type="button" class="bc-chip" data-preset="url">网址</button>
+                    <button type="button" class="bc-chip" data-preset="text">中文文本</button>
+                    <button type="button" class="bc-chip" data-preset="wifi">WiFi</button>
+                </div>
+
+                <div class="bc-conditional" id="qrOptions">
+                    <div class="bc-field">
+                        <span class="bc-label">纠错级别</span>
+                        <div class="bc-tabs bc-level-tabs" role="tablist" aria-label="纠错级别">
+                            <button type="button" class="bc-tab" role="tab" data-error="L">L · 7%</button>
+                            <button type="button" class="bc-tab" role="tab" data-error="M">M · 15%</button>
+                            <button type="button" class="bc-tab" role="tab" data-error="Q">Q · 25%</button>
+                            <button type="button" class="bc-tab" role="tab" data-error="H">H · 30%</button>
+                        </div>
+                        <span class="bc-help">容错比例越高越耐污损，但码点更密集</span>
+                    </div>
+                </div>
+
+                <div class="bc-conditional" id="barcodeOptions" hidden>
+                    <div class="bc-grid bc-grid-2">
+                        <label class="bc-field">
+                            <span class="bc-label">码制</span>
+                            <select class="bc-select" id="selSym"></select>
+                        </label>
+                        <div class="bc-field">
+                            <span class="bc-label">示例</span>
+                            <button type="button" class="bc-btn bc-example-btn" id="btnExample">填入示例值</button>
+                        </div>
+                    </div>
+                    <p class="bc-help" id="symHint"></p>
+                    <div class="bc-grid bc-grid-2">
+                        <label class="bc-field">
+                            <span class="bc-label">条高 (10~400 px)</span>
+                            <input class="bc-input" id="inpBarHeight" type="number" min="10" max="400" step="1" value="80">
+                        </label>
+                    </div>
+                    <label class="bc-check"><input type="checkbox" id="chkShowText"> SVG 中显示可读文字</label>
+                </div>
+
+                <div class="bc-divider"></div>
+
+                <div class="bc-grid bc-grid-3">
+                    <div class="bc-field">
+                        <span class="bc-label">输出格式</span>
+                        <div class="bc-tabs bc-format-tabs" role="tablist" aria-label="输出格式">
+                            <button type="button" class="bc-tab" role="tab" data-format="png">PNG</button>
+                            <button type="button" class="bc-tab" role="tab" data-format="svg">SVG</button>
+                        </div>
+                    </div>
+                    <label class="bc-field">
+                        <span class="bc-label">缩放 (1~20 px)</span>
+                        <input class="bc-input" id="inpScale" type="number" min="1" max="20" step="1" value="6">
+                    </label>
+                    <label class="bc-field">
+                        <span class="bc-label">静区 (0~20)</span>
+                        <input class="bc-input" id="inpBorder" type="number" min="0" max="20" step="1" value="4">
+                    </label>
+                </div>
+
+                <div class="bc-grid bc-grid-2">
+                    <div class="bc-field">
+                        <span class="bc-label">前景色</span>
+                        <div class="bc-color-row">
+                            <input class="bc-color" id="inpDark" type="color" value="#000000" aria-label="前景色选择器">
+                            <input class="bc-input" id="inpDarkHex" type="text" value="#000000" maxlength="7" aria-label="前景色十六进制">
+                        </div>
+                    </div>
+                    <div class="bc-field">
+                        <span class="bc-label">背景色</span>
+                        <div class="bc-color-row">
+                            <input class="bc-color" id="inpLight" type="color" value="#ffffff" aria-label="背景色选择器">
+                            <input class="bc-input" id="inpLightHex" type="text" value="#FFFFFF" maxlength="7" aria-label="背景色十六进制">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bc-actions">
+                    <button type="submit" class="bc-btn primary" id="btnGenerate">⚡ 生成</button>
+                    <a class="bc-btn" id="btnDownload" href="#" download aria-disabled="true">⬇ 下载</a>
+                    <button type="button" class="bc-btn" id="btnCopyImg" disabled>📋 复制图片</button>
+                    <button type="button" class="bc-btn" id="btnCopySvg" disabled>📋 复制 SVG</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="bc-card bc-preview" aria-labelledby="previewTitle">
+            <div class="bc-card-head">
+                <h2 id="previewTitle">预览</h2>
+                <span class="bc-hint" id="previewStatus">等待输入内容</span>
+            </div>
+            <div class="bc-stage" id="previewStage">
+                <img id="previewImg" alt="生成的条码预览" hidden>
+                <div class="bc-placeholder" id="previewPlaceholder">输入内容后自动生成条码预览</div>
+            </div>
+            <div class="bc-meta" id="bcMeta"></div>
+            <div class="bc-code-box" id="svgCodeBox" hidden>
+                <div class="bc-code-head">
+                    <span>SVG 源码</span>
+                    <button type="button" class="bc-btn bc-btn-sm" id="btnCopyCode">复制</button>
+                </div>
+                <pre class="bc-code" id="svgCode"></pre>
+            </div>
+        </section>
+    </main>
+</div>
+
+<div class="bc-toast" id="bcToast" hidden role="status"></div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/barcode.js"></script>
+</body>
+</html>

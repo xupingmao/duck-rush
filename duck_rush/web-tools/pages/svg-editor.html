@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SVG 编辑器 | Duck Rush</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='6' fill='%236d4bff'/%3E%3Cpath d='M9 22l7-13 7 13' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/svg-editor.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="se-app">
+    <div data-topbar='{"brand":"✏️ SVG 编辑器","items":[{"id":"seDocInfo","text":"800 × 600 · 0 个图形","variant":"subtitle"}],"actions":[{"id":"btnTheme","text":"🌙 深色","title":"切换明暗主题","variant":"ghost","standalone":true},{"id":"btnNew","text":"新建","title":"新建或加载模板","variant":"ghost"},{"id":"btnOpen","text":"打开 SVG","title":"导入本地 .svg 文件","variant":"ghost"},{"id":"btnSource","text":"SVG 源码","title":"查看与编辑 SVG 源码","variant":"ghost"},{"id":"btnExportPng","text":"导出 PNG","title":"导出位图 PNG","variant":"ghost"},{"id":"btnDownload","text":"下载 SVG","title":"下载 .svg 文件","variant":"primary"}]}'></div>
+
+    <div class="se-toolbar" role="toolbar" aria-label="绘图工具">
+        <div class="se-tool-group" id="toolGroup">
+            <button type="button" class="se-tool active" data-tool="select" title="选择 / 移动 (V)">↖ <span>选择</span></button>
+            <button type="button" class="se-tool" data-tool="rect" title="矩形 (R)">▭ <span>矩形</span></button>
+            <button type="button" class="se-tool" data-tool="ellipse" title="椭圆 (E)">◯ <span>椭圆</span></button>
+            <button type="button" class="se-tool" data-tool="line" title="直线 (L)">╱ <span>直线</span></button>
+            <button type="button" class="se-tool" data-tool="pen" title="自由画笔 (P)">✎ <span>画笔</span></button>
+            <button type="button" class="se-tool" data-tool="polygon" title="多边形：逐点点击，双击或 Enter 闭合 (G)">⬠ <span>多边形</span></button>
+            <button type="button" class="se-tool" data-tool="text" title="文本：点击画布添加 (T)">T <span>文本</span></button>
+            <button type="button" class="se-tool" data-tool="hand" title="平移画布 (H / 空格拖拽)">✋ <span>抓手</span></button>
+        </div>
+        <span class="se-divider"></span>
+        <div class="se-tool-group">
+            <button type="button" class="se-icon-btn" id="btnUndo" title="撤销 (Ctrl+Z)" disabled>↶</button>
+            <button type="button" class="se-icon-btn" id="btnRedo" title="重做 (Ctrl+Y)" disabled>↷</button>
+        </div>
+        <span class="se-divider"></span>
+        <div class="se-tool-group">
+            <button type="button" class="se-icon-btn" id="btnZoomOut" title="缩小 (-)">−</button>
+            <button type="button" class="se-zoom-label" id="zoomLabel" title="点击恢复 100%">100%</button>
+            <button type="button" class="se-icon-btn" id="btnZoomIn" title="放大 (+)">+</button>
+            <button type="button" class="se-icon-btn" id="btnZoomFit" title="适应窗口">⛶</button>
+        </div>
+        <span class="se-divider"></span>
+        <div class="se-tool-group">
+            <label class="se-check" title="显示网格"><input type="checkbox" id="chkGrid" checked> 网格</label>
+            <label class="se-check" title="拖动吸附到网格"><input type="checkbox" id="chkSnap"> 吸附</label>
+        </div>
+        <span class="se-spacer"></span>
+        <div class="se-tool-group">
+            <button type="button" class="se-icon-btn" id="btnDuplicate" title="复制选中 (Ctrl+D)" disabled>⧉</button>
+            <button type="button" class="se-icon-btn" id="btnDelete" title="删除选中 (Delete)" disabled>🗑</button>
+        </div>
+    </div>
+
+    <div class="se-body">
+        <aside class="se-panel se-layers" aria-label="图层列表">
+            <div class="se-panel-head">
+                <h2>图层</h2>
+                <span class="se-badge" id="layerCount">0</span>
+            </div>
+            <div class="se-layer-list" id="layerList"></div>
+            <div class="se-layer-actions">
+                <button type="button" id="btnLayerUp" title="上移一层">↑ 上移</button>
+                <button type="button" id="btnLayerDown" title="下移一层">↓ 下移</button>
+                <button type="button" id="btnLayerTop" title="置于顶层">⇈ 置顶</button>
+                <button type="button" id="btnLayerBottom" title="置于底层">⇊ 置底</button>
+            </div>
+        </aside>
+
+        <main class="se-stage">
+            <div class="se-viewport" id="viewport">
+                <div class="se-canvas-wrap" id="canvasWrap">
+                    <svg id="svgCanvas" xmlns="http://www.w3.org/2000/svg" aria-label="SVG 画布">
+                        <defs>
+                            <pattern id="seGridPattern" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="currentColor" stroke-width="0.6" opacity="0.35"/>
+                            </pattern>
+                        </defs>
+                        <rect id="bgRect" x="0" y="0" width="800" height="600" fill="#ffffff"></rect>
+                        <rect id="gridRect" x="0" y="0" width="800" height="600" fill="url(#seGridPattern)" pointer-events="none"></rect>
+                        <g id="shapeLayer"></g>
+                        <g id="overlayLayer"></g>
+                    </svg>
+                </div>
+            </div>
+            <div class="se-statusbar">
+                <span id="statusPos">x: —  y: —</span>
+                <span id="statusSel">未选中图形</span>
+                <span class="se-spacer"></span>
+                <span id="statusHint">滚轮缩放 · 空格/中键拖拽平移 · Ctrl+Z 撤销</span>
+            </div>
+        </main>
+
+        <aside class="se-panel se-props" aria-label="属性面板">
+            <div class="se-panel-head"><h2>画布</h2></div>
+            <div class="se-section" id="docProps">
+                <div class="se-field-row">
+                    <label for="docWidth">宽</label>
+                    <input type="number" id="docWidth" min="16" max="10000" value="800">
+                    <label for="docHeight">高</label>
+                    <input type="number" id="docHeight" min="16" max="10000" value="600">
+                </div>
+                <div class="se-field-row">
+                    <label for="docBg">背景</label>
+                    <input type="color" id="docBgColor" value="#ffffff">
+                    <input type="text" id="docBg" value="#ffffff" placeholder="transparent">
+                    <label class="se-check"><input type="checkbox" id="chkTransparent"> 透明</label>
+                </div>
+            </div>
+
+            <div class="se-panel-head"><h2>属性</h2><span class="se-badge" id="selBadge">未选中</span></div>
+            <div class="se-section" id="shapeProps">
+                <p class="se-empty">点击画布中的图形以编辑属性</p>
+            </div>
+        </aside>
+    </div>
+</div>
+
+<input type="file" id="fileInput" accept=".svg,image/svg+xml" hidden>
+
+<div class="se-modal-mask" id="modalMask" hidden>
+    <div class="se-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="se-modal-head">
+            <h3 id="modalTitle"></h3>
+            <button type="button" class="se-modal-close" id="modalClose" aria-label="关闭">×</button>
+        </div>
+        <div class="se-modal-body" id="modalBody"></div>
+        <div class="se-modal-foot" id="modalFoot"></div>
+    </div>
+</div>
+<div class="se-toast" id="toast" role="status" hidden></div>
+
+<script src="../js/svg-editor-core.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/svg-editor.js"></script>
+</body>
+</html>

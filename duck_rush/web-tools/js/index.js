@@ -28,8 +28,9 @@ let frameLoadToken = 0;
 let frameLoadTimer = null;
 const FRAME_LOAD_TIMEOUT = 15000;
 
-// 免登录访问令牌透传：受限内嵌面板可能不保存 HttpOnly Cookie，
-// 需在外壳历史 URL 与 iframe 子页面 URL 中保留 ?token=，否则子页会被 303 到登录页。
+// 免登录访问令牌透传：地址栏仍可能临时携带 ?token=，
+// 在外壳历史 URL 与 iframe 子页面 URL 中保留，避免子页被 303 到登录页；
+// 服务端写入普通 Cookie 后会重定向到剥离 token 的干净 URL。
 function shellToken() {
     // 仅透传地址栏实际携带的 token；干净地址不凭空把 sessionStorage 中的令牌写回 URL
     try {

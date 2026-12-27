@@ -210,10 +210,12 @@ function makeStubEnv(initialSessions, search) {
         getItem: k => (Object.prototype.hasOwnProperty.call(storageData, k) ? storageData[k] : null),
         setItem: (k, v) => { storageData[k] = String(v); }
     };
+    const brandEl = { innerHTML: '', textContent: '', className: 'tb-brand' };
     const doc = {
         readyState: 'complete',
         activeElement: { tagName: 'BODY' },
         docListeners: {},
+        querySelector: sel => (sel === '.tb-brand' ? brandEl : null),
         addEventListener: (type, fn) => { doc.docListeners[type] = fn; },
         documentElement: {
             attrs: {},
@@ -255,7 +257,7 @@ function makeStubEnv(initialSessions, search) {
         win, doc, api, storage, TerminalCtor: FakeTerminal,
         FitAddonCtor: FakeFitAddon, WebLinksAddonCtor: FakeWebLinksAddon
     });
-    return { controller, calls, written, elements, win, doc, api, backend, storageData };
+    return { controller, calls, written, elements, win, doc, api, backend, storageData, brandEl };
 }
 
 test('normalizeCwd and pickSessionByCwd match existing non-exited session', () => {
@@ -352,7 +354,9 @@ testAsync('sidebar supports collapse, hide and reopen via toolbar', async () => 
 
     env.elements.btnSidebarCollapse.onclick();
     assert.strictEqual(env.elements.termSidebar.classList.contains('is-collapsed'), true);
-    assert.strictEqual(env.elements.btnSidebarCollapse.textContent, '⟩');
+    assert.ok(env.elements.btnSidebarCollapse.innerHTML.includes('<svg'), 'collapse button uses SVG icon');
+    assert.ok(env.elements.btnSidebarCollapse.innerHTML.includes('M9 18l6-6-6-6'), 'uses chevronRight when collapsed');
+    assert.strictEqual(env.elements.btnSidebarCollapse.title, '展开会话列表');
     assert.strictEqual(env.storageData.term_sidebar_collapsed, '1');
 
     env.elements.btnSidebarClose.onclick();
@@ -411,4 +415,42 @@ testAsync('openSession keeps other sessions and retries once on limit error', as
     assert.ok(opened && opened.session);
     assert.strictEqual(env.backend.has('s-existing'), true);
     assert.strictEqual(env.controller.getState().session, opened.session);
+});
+
+test('built-in SVG icons render with currentColor', () => {
+    assert.ok(Object.keys(TerminalApp.ICONS).length >= 9);
+    Object.keys(TerminalApp.ICONS).forEach(name => {
+        const svg = TerminalApp.iconSvg(name);
+        assert.ok(svg.startsWith('<svg'), 'icon ' + name + ' not svg');
+        assert.ok(svg.includes('stroke="currentColor"'), 'icon ' + name + ' must inherit color');
+    });
+    assert.strictEqual(TerminalApp.iconSvg('unknown'), '');
+});
+
+testAsync('controller renders SVG icons in brand, toolbar, sidebar and theme toggle', async () => {
+    const env = makeStubEnv([{ session: 's-1', idle_seconds: 1 }]);
+    env.controller.start();
+    await flush();
+    assert.ok(env.brandEl.innerHTML.includes('<svg'), 'brand uses SVG');
+    assert.ok(env.brandEl.innerHTML.includes('Web 终端'));
+    ['btnToggleSidebar', 'btnNewSession', 'btnClear', 'btnCloseSession', 'btnTheme',
+     'btnSidebarAdd', 'btnSidebarCollapse', 'btnSidebarClose'].forEach(id => {
+        assert.ok(env.elements[id].innerHTML.includes('<svg'), id + ' uses SVG');
+    });
+    assert.ok(env.elements.btnTheme.innerHTML.includes('M21 12.8A9'), 'moon icon in light theme');
+    assert.ok(env.elements.btnSidebarCollapse.innerHTML.includes('M15 18l-6-6'), 'chevronLeft when expanded');
+    const closeBtn = env.elements.termSessionList.children[0].children[1];
+    assert.ok(closeBtn.innerHTML.includes('<svg'), 'session close uses SVG');
+    env.controller.setTheme('dark');
+    assert.ok(env.elements.btnTheme.innerHTML.includes('circle cx="12" cy="12" r="4"'),
+        'sun icon in dark theme');
+});
+
+test('terminal page uses SVG favicon and emoji-free topbar config', () => {
+    const fs = require('fs');
+    const html = fs.readFileSync(path.resolve(PROJECT_ROOT, 'duck_rush/web-tools/pages/terminal.html'), 'utf8');
+    assert.ok(html.includes('rel="icon" href="data:image/svg+xml,'), 'SVG favicon');
+    const m = html.match(/data-topbar='([^']+)'/);
+    assert.ok(m, 'data-topbar config');
+    assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(m[1]), 'no emoji in topbar config');
 });

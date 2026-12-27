@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>生词本 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/vocab.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="vocab-app">
+    <div id="vocabTopbar"></div>
+
+    <div class="vocab-error" id="vocabError" hidden role="alert"></div>
+
+    <main class="vocab-layout">
+        <aside class="vocab-sidebar">
+            <div class="vocab-sidebar-head">
+                <div class="vocab-search-row">
+                    <input class="vocab-input" id="inpSearch" type="search" placeholder="搜索单词 / 释义 / 笔记…" autocomplete="off">
+                </div>
+                <div class="vocab-filter-row">
+                    <select class="vocab-select" id="selTag" title="按标签筛选" aria-label="按标签筛选">
+                        <option value="">全部标签</option>
+                    </select>
+                    <label class="vocab-check" title="仅显示未掌握词条">
+                        <input id="chkUnmastered" type="checkbox"> 仅未掌握
+                    </label>
+                </div>
+                <div class="vocab-sidebar-bar">
+                    <span class="vocab-list-meta" id="listMeta">0 条</span>
+                    <button class="vocab-btn primary small" id="btnNew" type="button">＋ 新建生词</button>
+                </div>
+            </div>
+            <div class="vocab-entry-list" id="entryList" aria-label="生词列表"></div>
+        </aside>
+
+        <section class="vocab-detail">
+            <div class="vocab-empty" id="emptyState">
+                <div class="vocab-empty-icon">🦆</div>
+                <p>从左侧选择一个生词，或点击「＋ 新建生词」开始记录</p>
+            </div>
+
+            <div class="vocab-detail-body" id="detailView" hidden>
+                <div class="vocab-detail-head">
+                    <div class="vocab-detail-title-wrap">
+                        <h2 class="vocab-detail-title" id="detailWord"></h2>
+                        <span class="vocab-badge" id="detailStatus">学习中</span>
+                        <span class="vocab-detail-meta" id="detailMeta"></span>
+                    </div>
+                    <div class="vocab-detail-actions">
+                        <button class="vocab-btn small" id="btnMaster" type="button">标记掌握</button>
+                        <button class="vocab-btn danger ghost small" id="btnDelete" type="button">删除</button>
+                    </div>
+                </div>
+
+                <form class="vocab-edit-form" id="editForm" autocomplete="off">
+                    <div class="vocab-form-row">
+                        <label class="vocab-field" for="inpWord">
+                            <span>单词 / 词条</span>
+                            <input class="vocab-input" id="inpWord" type="text" maxlength="512" required placeholder="如 hello">
+                        </label>
+                    </div>
+                    <div class="vocab-form-row">
+                        <label class="vocab-field" for="inpMeaning">
+                            <span>释义</span>
+                            <input class="vocab-input" id="inpMeaning" type="text" placeholder="中文释义或解释">
+                        </label>
+                    </div>
+                    <div class="vocab-form-row">
+                        <label class="vocab-field" for="inpExample">
+                            <span>例句</span>
+                            <textarea class="vocab-textarea" id="inpExample" rows="2" placeholder="例句或语境…"></textarea>
+                        </label>
+                    </div>
+                    <div class="vocab-form-row">
+                        <label class="vocab-field" for="inpNote">
+                            <span>笔记</span>
+                            <textarea class="vocab-textarea" id="inpNote" rows="2" placeholder="易混词、记忆技巧等…"></textarea>
+                        </label>
+                    </div>
+                    <div class="vocab-form-row">
+                        <label class="vocab-field" for="inpTags">
+                            <span>标签（多个用逗号分隔）</span>
+                            <input class="vocab-input" id="inpTags" type="text" placeholder="如 greeting,verb">
+                        </label>
+                    </div>
+                    <div class="vocab-form-actions">
+                        <button class="vocab-btn primary" type="submit" id="btnSave">保存</button>
+                        <button class="vocab-btn" type="button" id="btnCancel">取消</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </main>
+</div>
+
+<div class="vocab-toast" id="vocabToast" hidden role="status"></div>
+
+<div class="vocab-modal-overlay" id="confirmModal" hidden>
+    <div class="vocab-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="vocab-modal-head">
+            <h3 id="confirmTitle">确认</h3>
+            <button class="vocab-icon-btn" id="btnConfirmClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="vocab-modal-message" id="confirmMessage"></p>
+        <div class="vocab-modal-actions">
+            <button class="vocab-btn" type="button" id="btnConfirmCancel">取消</button>
+            <button class="vocab-btn danger" type="button" id="btnConfirmOk">确定</button>
+        </div>
+    </div>
+</div>
+
+<div class="vocab-modal-overlay" id="quizModal" hidden>
+    <div class="vocab-modal vocab-quiz-modal" role="dialog" aria-modal="true" aria-labelledby="quizTitle">
+        <div class="vocab-modal-head">
+            <h3 id="quizTitle">自测复习</h3>
+            <button class="vocab-icon-btn" id="btnQuizClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="vocab-quiz-progress" id="quizProgress">准备中…</div>
+        <div class="vocab-quiz-card">
+            <div class="vocab-quiz-label">单词</div>
+            <div class="vocab-quiz-word" id="quizWord"></div>
+            <div class="vocab-quiz-answer" id="quizAnswer" hidden>
+                <div class="vocab-quiz-label">释义</div>
+                <div id="quizMeaning"></div>
+                <div class="vocab-quiz-extra" id="quizExtra" hidden></div>
+            </div>
+        </div>
+        <div class="vocab-modal-actions" id="quizRevealActions">
+            <button class="vocab-btn primary" id="btnReveal" type="button">显示释义</button>
+        </div>
+        <div class="vocab-modal-actions" id="quizJudgeActions" hidden>
+            <button class="vocab-btn danger" id="btnForget" type="button">未记住</button>
+            <button class="vocab-btn primary" id="btnRemember" type="button">已记住</button>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/vocab.js"></script>
+</body>
+</html>

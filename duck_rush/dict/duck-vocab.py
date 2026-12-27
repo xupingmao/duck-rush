@@ -34,187 +34,18 @@
     - update 仅修改给出的字段, 未给出的字段保持原值
     - remove/delete 为破坏性操作, 默认需交互确认; 加 -y/--yes 可跳过确认
 '''
-import os
 import sys
-import time
 import random
 import argparse
-from dataclasses import dataclass, field
-from typing import Optional, List, Dict, Any
+from typing import Optional, Dict, Any
 
 try:
-    from duck_utils.os_util import get_command_data_dir
-    from duck_utils.jsonl_util import JsonlStore
+    from duck_utils.server.vocab_util import (
+        VocabDao, VocabEntry, VocabError, get_vocab_path, normalize_tags,
+    )
 except ImportError:
     sys.stderr.write("无法导入 duck_utils 模块, 请先执行 `python install.py` 安装后重试。\n")
     sys.exit(1)
-
-
-# ---------------------------------------------------------------------------
-# 数据模型
-# ---------------------------------------------------------------------------
-@dataclass
-class VocabEntry:
-    """一条生词记录"""
-    word: str
-    meaning: str = ""
-    example: str = ""
-    note: str = ""
-    tags: List[str] = field(default_factory=list)
-    mastered: bool = False
-    review_count: int = 0
-    created_time: float = 0.0
-    id: int = 0
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "word": self.word,
-            "meaning": self.meaning,
-            "example": self.example,
-            "note": self.note,
-            "tags": list(self.tags),
-            "mastered": self.mastered,
-            "review_count": self.review_count,
-            "created_time": self.created_time,
-        }
-
-    @staticmethod
-    def from_dict(d: Dict[str, Any]) -> "VocabEntry":
-        raw_tags = d.get("tags") or []
-        if isinstance(raw_tags, str):
-            # 兼容旧格式: 标签以逗号拼接成字符串
-            raw_tags = [t for t in raw_tags.split(",") if t]
-        return VocabEntry(
-            id=d.get("id", 0),
-            word=d.get("word", ""),
-            meaning=d.get("meaning", ""),
-            example=d.get("example", ""),
-            note=d.get("note", ""),
-            tags=list(raw_tags),
-            mastered=bool(d.get("mastered", False)),
-            review_count=d.get("review_count", 0),
-            created_time=d.get("created_time", 0.0),
-        )
-
-
-# ---------------------------------------------------------------------------
-# DAO: JSONL 持久化层
-# ---------------------------------------------------------------------------
-class VocabDao:
-    """生词数据的 JSONL 持久化层 (DAO)"""
-
-    def __init__(self, path: Optional[str] = None) -> None:
-        if path is None:
-            path = os.path.join(get_command_data_dir("duck-vocab"), "vocab.jsonl")
-        self.path = path
-        self.store = JsonlStore(path)
-
-    def _read_all(self) -> List[VocabEntry]:
-        """读取全部记录, 跳过空行与损坏行"""
-        result: List[VocabEntry] = []
-        for rec in self.store.read_all():
-            try:
-                result.append(VocabEntry.from_dict(rec))
-            except (AttributeError, TypeError):
-                continue
-        return result
-
-    def _write_all(self, items: List[VocabEntry]) -> None:
-        """整体重写文件 (原子替换, 避免半写损坏)"""
-        self.store.write_all([it.to_dict() for it in items], atomic=True)
-
-    def add(self, word: str, meaning: str, example: str, note: str,
-            tags: Optional[List[str]] = None) -> VocabEntry:
-        items = self._read_all()
-        new_id = max([it.id for it in items], default=0) + 1
-        entry = VocabEntry(
-            id=new_id,
-            word=word,
-            meaning=meaning,
-            example=example,
-            note=note,
-            tags=tags or [],
-            mastered=False,
-            review_count=0,
-            created_time=time.time(),
-        )
-        items.append(entry)
-        self._write_all(items)
-        return entry
-
-    def list_all(self) -> List[VocabEntry]:
-        return sorted(self._read_all(), key=lambda x: x.id)
-
-    def get_by_id(self, rid: int) -> Optional[VocabEntry]:
-        for e in self._read_all():
-            if e.id == rid:
-                return e
-        return None
-
-    def find_by_word(self, word: str) -> List[VocabEntry]:
-        """按单词字段查询 (大小写不敏感, 包含匹配), 返回按 ID 排序的结果。"""
-        q = word.lower()
-        items = [e for e in self._read_all() if q in e.word.lower()]
-        items.sort(key=lambda x: x.id)
-        return items
-
-    def search(self, query: str, tag: Optional[str],
-               unmastered_only: bool) -> List[VocabEntry]:
-        items = self._read_all()
-        if unmastered_only:
-            items = [e for e in items if not e.mastered]
-        if tag:
-            items = [e for e in items if tag in e.tags]
-        if query:
-            q = query.lower()
-            def _match(e: VocabEntry) -> bool:
-                blob = (e.word + e.meaning + e.example + e.note + ",".join(e.tags)).lower()
-                return q in blob
-            items = [e for e in items if _match(e)]
-        items.sort(key=lambda x: x.id)
-        return items
-
-    def remove(self, rid: int) -> bool:
-        items = self._read_all()
-        new_items = [e for e in items if e.id != rid]
-        if len(new_items) == len(items):
-            return False
-        self._write_all(new_items)
-        return True
-
-    def update(self, rid: int, **fields: Any) -> Optional[VocabEntry]:
-        """按 ID 更新给定字段 (仅修改传入的键), 返回更新后的记录或 None。"""
-        items = self._read_all()
-        for e in items:
-            if e.id == rid:
-                for key in ("word", "meaning", "example", "note", "tags", "mastered"):
-                    if key in fields and fields[key] is not None:
-                        setattr(e, key, fields[key])
-                self._write_all(items)
-                return e
-        return None
-
-    def set_mastered(self, rid: int, value: bool) -> bool:
-        items = self._read_all()
-        for e in items:
-            if e.id == rid:
-                e.mastered = value
-                if value:
-                    # 掌握后清空复习计数, 重新学习时可重新累计
-                    e.review_count = 0
-                self._write_all(items)
-                return True
-        return False
-
-    def increment_review(self, rid: int) -> bool:
-        items = self._read_all()
-        for e in items:
-            if e.id == rid:
-                e.review_count += 1
-                self._write_all(items)
-                return True
-        return False
 
 
 # 延迟初始化, 避免在 -h 等仅打印帮助的场景下创建数据目录 (无副作用)
@@ -544,7 +375,11 @@ def main() -> None:
     if not getattr(args, "command", None):
         parser.print_help()
         return
-    args.func(args)
+    try:
+        args.func(args)
+    except VocabError as exc:
+        sys.stderr.write("错误: %s\n" % exc)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

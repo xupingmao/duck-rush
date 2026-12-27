@@ -45,6 +45,13 @@
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    /** 渲染菜单图标：内联 SVG 原样输出，其余按纯文本转义。 */
+    function renderIcon(value) {
+        var text = String(value === null || value === undefined ? '' : value);
+        if (/^\s*<svg[\s>]/i.test(text)) { return text; }
+        return esc(text);
+    }
+
     /** 解析命令：允许可选的 : 或 > 前缀，拆出命令词与参数 */
     function parseCommand(raw) {
         var text = String(raw === null || raw === undefined ? '' : raw).trim();
@@ -465,7 +472,7 @@
             return '<div class="command-suggestion' + (index === 0 ? ' active' : '') + '"' +
                 ' role="option" aria-selected="' + (index === 0 ? 'true' : 'false') + '"' +
                 ' data-index="' + index + '">' +
-                '<span class="command-suggestion-icon" aria-hidden="true">' + esc(item.icon) + '</span>' +
+                '<span class="command-suggestion-icon" aria-hidden="true">' + renderIcon(item.icon) + '</span>' +
                 '<div class="command-suggestion-main">' +
                 '<div class="command-suggestion-title"><span class="command-suggestion-name">' + esc(item.name) + '</span>' + group + '</div>' +
                 desc + '</div>' + url + '</div>';

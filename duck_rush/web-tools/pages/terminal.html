@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Web 终端 | Duck Rush</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%236d4bff'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Crect%20x='3'%20y='4'%20width='18'%20height='16'%20rx='2'/%3E%3Cpath%20d='M7%209l3%203-3%203'/%3E%3Cpath%20d='M12%2015h5'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="../lib/@xterm/xterm/5.5.0/xterm.css">
     <link rel="stylesheet" href="../css/topbar.css">
     <link rel="stylesheet" href="../css/terminal.css">
@@ -19,7 +19,7 @@
 </head>
 <body>
 <div class="term-app">
-    <div data-topbar='{"brand":"💻 Web 终端","items":[{"id":"termStatus","text":"连接中…","variant":"subtitle"}],"actions":[{"id":"btnToggleSidebar","text":"☰ 会话列表","title":"显示或隐藏左侧会话列表","variant":"ghost"},{"id":"btnNewSession","text":"＋ 新会话","title":"新建一个终端会话","variant":"ghost"},{"id":"btnClear","text":"清屏","title":"清空终端显示","variant":"ghost"},{"id":"btnFontMinus","text":"A-","title":"缩小字号","variant":"ghost"},{"id":"btnFontPlus","text":"A+","title":"放大字号","variant":"ghost"},{"id":"btnCloseSession","text":"关闭会话","title":"终止当前 shell 会话","variant":"ghost"},{"id":"btnTheme","text":"🌙 深色","title":"切换明暗主题","variant":"ghost","standalone":true}]}'></div>
+    <div data-topbar='{"brand":"Web 终端","items":[{"id":"termStatus","text":"连接中…","variant":"subtitle"}],"actions":[{"id":"btnToggleSidebar","text":"会话列表","title":"显示或隐藏左侧会话列表","variant":"ghost"},{"id":"btnNewSession","text":"新会话","title":"新建一个终端会话","variant":"ghost"},{"id":"btnClear","text":"清屏","title":"清空终端显示","variant":"ghost"},{"id":"btnFontMinus","text":"A-","title":"缩小字号","variant":"ghost"},{"id":"btnFontPlus","text":"A+","title":"放大字号","variant":"ghost"},{"id":"btnCloseSession","text":"关闭会话","title":"终止当前 shell 会话","variant":"ghost"},{"id":"btnTheme","text":"深色","title":"切换明暗主题","variant":"ghost","standalone":true}]}'></div>
 
     <div class="term-bar">
         <label class="term-field">
@@ -42,13 +42,13 @@
             <div class="term-sidebar-head">
                 <span class="term-sidebar-title" id="termSidebarTitle">会话列表</span>
                 <div class="term-sidebar-actions">
-                    <button class="term-icon-btn" type="button" id="btnSidebarAdd" title="新建会话">＋</button>
-                    <button class="term-icon-btn" type="button" id="btnSidebarCollapse" title="折叠会话列表">⟨</button>
-                    <button class="term-icon-btn" type="button" id="btnSidebarClose" title="关闭会话列表">×</button>
+                    <button class="term-icon-btn" type="button" id="btnSidebarAdd" title="新建会话" aria-label="新建会话"></button>
+                    <button class="term-icon-btn" type="button" id="btnSidebarCollapse" title="折叠会话列表" aria-label="折叠会话列表"></button>
+                    <button class="term-icon-btn" type="button" id="btnSidebarClose" title="关闭会话列表" aria-label="关闭会话列表"></button>
                 </div>
             </div>
             <div class="term-session-list" id="termSessionList" role="list"></div>
-            <div class="term-sidebar-foot" id="termSidebarFoot">点击会话切换 · × 关闭会话</div>
+            <div class="term-sidebar-foot" id="termSidebarFoot">点击会话切换 · 可关闭单个会话</div>
         </aside>
 
         <main class="term-main" id="termContainer">

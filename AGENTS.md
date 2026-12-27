@@ -68,6 +68,26 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 - **gitignore** 已忽略 `local/`、`data/`、`gui-tools/`、`*.local.json`、构建产物
 - **Git远程**：`github` → github.com/xupingmao/duck-rush，`origin` → gitee.com/xupingmao/duck-rush
 - **跨平台**：使用 `duck_utils/os_util.py` 的 `is_windows/is_mac/is_linux` 判断平台
+- **临时数据不做历史兼容**：运行时生成的临时/缓存数据（如 `data/` 下的索引与简介缓存、临时状态文件等）格式可随实现直接变更，不为旧格式编写迁移或兼容逻辑；读取时结构不匹配或解析失败即丢弃重建。
+
+### 资源限额与保护
+
+所有处理外部输入（文件、目录、请求体、命令输出）的 CLI 与 WSGI 接口都必须有**明确、可查的上限**，禁止无界读取或全量加载到内存。限额以 `MAX_*` 常量集中定义在对应 `duck_utils/server/<模块>_util.py`（或 CLI 入口）顶部并标注单位；新增/改造接口无特殊需求时按下列基线执行，确需突破须在注释中说明理由并给出硬上限。
+
+| 类别 | 基线（现有实现默认值） | 参考实现 |
+|---|---|---|
+| 请求体 | WSGI 业务接口 `MAX_REQUEST_BYTES` 默认 2MB（按业务上浮，如 CSV `MAX_FILE_BYTES + 2MB`、userdata `MAX_PREVIEW_BYTES + 1MB`）；池管理接口 1MB | `wsgi/*_api.py`、`duck_utils/server/pool_util.py` |
+| 单个文件读取 | 文本预览 ≤ 2MB 且 ≤ 500 行；搜索单文件 ≤ 1MB；CSV ≤ 10MB / 20 万行 / 512 列；代码扫描/替换 ≤ 5MB；图片 ≤ 3000 万像素 | `userdata_util.py`、`csv_util.py`、`clip_image_util.py`、`find_assign/engine.py` |
+| 批量与条目数 | 列表返回 ≤ 200 条；搜索文件 ≤ 4000 个；备份/恢复 ≤ 200MB、恢复 ≤ 20000 条目；字典 ≤ 50000 键、每键 ≤ 5000 值；收藏 ≤ 20000 条且单路径 ≤ 4096 字节 | `clip_util.py`、`git_util.py`、`userdata_util.py`、`dict_util.py`、`fav_util.py` |
+| 文本与字段长度 | 剪贴板文本硬上限 500 万字符、图片 50MB；日历标题 200 / 说明 2000 / 地点 200；待办标题 500；提醒消息 500；cron 命令 4000、输出 4000 | `clip_util.py`、`calendar_util.py`、`todo_util.py`、`remind_util.py`、`cron_util.py` |
+| 超时与并发 | WSGI worker 执行超时 60s、空闲 300s 终止子进程回收 RSS、脚本缓存上限 32、worker 上限 16；脚本执行超时 ≤ 30s；curl 响应 ≤ 5MB / 超时 ≤ 30s；cron 并行 ≤ 4 | `cgi_worker_pool.py`、`scripts_api.py`、`wsgi/curl.py`、`cron_util.py` |
+
+**实现要求**：
+
+- **先验后读**：读取前校验 `CONTENT_LENGTH`、`os.path.getsize()` 与条目数；大文件分块读取或流式处理，禁止无界 `read()` / `readlines()`。超限立即返回明确错误（Web 为 `{success: false, code, data: null, message}`，message 写明上限值；CLI 打印错误并非零退出），不得部分写入。
+- **可配置参数必须夹逼**：允许用户覆盖的限额（如 `max_chars`、`max_entries`、`timeout`）一律用 `MIN_*` / `MAX_*` 夹逼，不接受无上限值（参照 `clip_util.resolve_read_limit`）。
+- **访问控制**：涉及本地文件/命令的接口只接受 `ALLOWED_CLIENT_HOSTS`（`127.0.0.1`、`::1`、`localhost`），路径按 `realpath` 做根目录越界校验（拒绝 `..`、绝对路径越界、指向目录外的符号链接），并做扩展名白名单；命令执行需校验 ref/branch/path，输出按 `MAX_OUTPUT_CHARS` / `MAX_DIFF_CHARS` 截断。
+- **写入保护**：数据统一落 `~/.duck-rush/data/{cmd}/`；更新采用原子写入（临时文件 + 替换），跳过符号链接与临时锁文件；备份/恢复限制总体积与条目数。
 
 ---
 
@@ -177,6 +197,8 @@ python install.py    # 安装全部工具（装依赖 → sdist install → 生�
 - 多页面共用的 UI 抽成 `js/components/` 组件 + `css/` 独立样式文件，宿主通过回调/数据源定制，避免复制粘贴 DOM/JS/CSS。
 - 组件脚本兼容 `window.<Name>` 与 `module.exports` 双导出，纯逻辑函数单独导出以便 `tests/js/` 用 Node 直接测试。
 - 交互弹窗/toast/confirm 使用页面内组件，不依赖可能被嵌入式预览屏蔽的浏览器原生 `prompt`/`alert`/`confirm`。
+- **新增/编辑类操作默认使用 dialog 弹窗**：Web 页面中新增的「新增」「编辑」等表单类操作，默认以页面内 modal dialog 实现（遮罩层 + 表单 + 取消/保存按钮，带 `role="dialog"`、`aria-modal="true"`），不跳转独立页面，也不在列表行内展开表单；仅当表单过于复杂、需要多步流程或独立 URL 定位等确有必要才另开页面。弹窗关闭时重置表单与校验状态，保存成功后刷新列表并关闭；共用弹窗逻辑复用/沉淀到 `js/components/dialog.js`，避免各页面复制粘贴 DOM/CSS。
+- **选择类组件选型偏好**：单选/模式切换等选择项按选项数量决定组件——选项数量 `<= 4` 时使用 `tabs` 组件（`js/components/tabs.js`），选项数量 `> 4` 时使用 `select` 下拉框；既不要在小选项集上用下拉框多一次点击，也不要用 tabs 平铺过多选项。
 
 ### 前后端交互
 

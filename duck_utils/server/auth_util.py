@@ -8,11 +8,11 @@
 3. ``--no-auth`` / 环境变量 ``DUCK_SERVER_NO_AUTH=1``：本次进程关闭校验。
 
 校验通道（任一命中即视为已授权）：
-- Cookie ``duck_token``（HttpOnly + SameSite=Lax，30 天）：浏览器登录一次后，
-  页面、静态资源、后续所有 API 请求自动携带；
+- Cookie ``duck_token``（普通 Cookie + SameSite=Lax，30 天）：浏览器登录一次后，
+  页面、静态资源、后续所有 API 请求自动携带，前端 JS 也可读取；
 - 请求头 ``X-Duck-Token: <token>`` 或 ``Authorization: Bearer <token>``：脚本/curl；
-- 查询参数 ``?token=<token>``：免登录直达链接，命中后写入/覆盖 Cookie；前端会在
-  后续请求中透传该令牌，适配不保存 HttpOnly Cookie 的内嵌预览面板。
+- 查询参数 ``?token=<token>``：免登录直达链接，命中后写入/覆盖 Cookie 并 303
+  重定向到剥离 token 的干净 URL，避免令牌残留在地址栏与浏览器历史中。
 
 本模块只负责令牌配置、判定、限流与登录页渲染；HTTP 拦截在 ``webserver_util``。
 """
@@ -250,11 +250,10 @@ def is_valid_any(candidates: List[str], expected: str) -> bool:
 
 
 def set_cookie_header(token_value: str, secure: bool = False, clear: bool = False) -> str:
-    """构造 HttpOnly Cookie 响应头（写入或清除）。"""
+    """构造普通 Cookie 响应头（写入或清除，前端 JS 可读取）。"""
     parts = ["%s=%s" % (COOKIE_NAME, quote(token_value, safe=""))]
     parts.append("Max-Age=%d" % (0 if clear else COOKIE_MAX_AGE))
     parts.append("Path=/")
-    parts.append("HttpOnly")
     parts.append("SameSite=Lax")
     if secure:
         parts.append("Secure")

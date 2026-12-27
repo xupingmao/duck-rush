@@ -252,6 +252,17 @@ body {
 }
 .sidebar.collapsed .nav-item a .toggle-icon { display: none; }
 
+/* 菜单内联 SVG 图标（currentColor 描边，自动适配明暗主题） */
+.nav-item a .menu-content > span:first-child svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.sidebar.collapsed .nav-item a .menu-content > span:first-child svg {
+  width: 20px;
+  height: 20px;
+}
+
 .sidebar.collapsed .theme-toggle .tt-label { display: none; }
 .sidebar.collapsed .toggle-sidebar-btn .toggle-icon { transform: rotate(180deg); }
 

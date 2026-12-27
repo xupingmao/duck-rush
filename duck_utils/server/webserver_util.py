@@ -347,7 +347,6 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
         """解析请求行/头后立即鉴权，避免业务路由产生副作用。"""
         if not super().parse_request():
             return False
-        self._pending_auth_headers: Dict[str, str] = {}
         if not self._check_auth():
             raise _AuthHandled()
         return True
@@ -411,7 +410,7 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
                 self.headers, str(self.headers.get("Cookie", "") or ""), query
             )
             if auth_util.is_valid_any(tokens, expected_token):
-                self._send_redirect(target)
+                self._send_redirect(auth_util.strip_token(target))
                 return True
             status, page = auth_util.render_login_page(target)
             self._send_html(page, status)
@@ -439,7 +438,7 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
                 return True
             auth_util.LIMITER.success(client)
             headers = {"Set-Cookie": auth_util.set_cookie_header(expected_token, secure=secure)}
-            self._send_redirect(target, headers)
+            self._send_redirect(auth_util.strip_token(target), headers)
             return True
         return False
 
@@ -459,15 +458,14 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             self.headers, str(self.headers.get("Cookie", "") or ""), query
         )
         if auth_util.is_valid_any(tokens, expected):
-            # 查询参数首次登录：写 HttpOnly Cookie，但不重定向去掉 token。
-            # 内嵌预览面板等受限环境可能不保存 Cookie，需保留 URL 中的令牌供
-            # 前端在后续 API 请求中通过 X-Duck-Token 携带。
+            # 查询参数首次登录：写 Cookie 后 303 到剥离 token 的干净 URL，
+            # 避免访问令牌长期留在地址栏、浏览器历史或 Referer 中。
             if (query.get("token") and method in ("GET", "HEAD")
                     and not path.startswith("/api/")):
                 secure = str(self.headers.get("X-Forwarded-Proto", "")).lower() == "https"
-                self._pending_auth_headers["Set-Cookie"] = (
-                    auth_util.set_cookie_header(expected, secure=secure)
-                )
+                headers = {"Set-Cookie": auth_util.set_cookie_header(expected, secure=secure)}
+                self._send_redirect(auth_util.strip_token(self.path), headers)
+                return False
             return True
 
         # 拒绝前消费有界请求体，避免客户端在收到响应时遇到连接重置
@@ -589,12 +587,6 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         self.send_cors_headers()
-        # 在标准状态行与常规响应头之后注入鉴权阶段产生的头（如 Set-Cookie）
-        pending = getattr(self, "_pending_auth_headers", None)
-        if pending:
-            self._pending_auth_headers = {}
-            for key, value in pending.items():
-                self.send_header(key, value)
         super().end_headers()
 
     # ── CGI 派发 ──────────────────────────────

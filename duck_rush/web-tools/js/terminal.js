@@ -22,6 +22,39 @@
     var INPUT_FLUSH_MS = 25;        // 毫秒，合并同一输入突发，避免每键一个 HTTP 请求
     var INPUT_TIMEOUT_MS = 8000;    // 毫秒，单次输入请求超时后置为失败并继续后续输入
 
+    /** 内置 SVG 图标路径（24x24 viewBox，线性描边，继承 currentColor）。 */
+    var ICONS = {
+        terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/>' +
+            '<path d="M7 9l3 3-3 3"/><path d="M12 15h5"/>',
+        menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+        plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+        moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+        sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/>' +
+            '<path d="M4.9 4.9l1.4 1.4"/><path d="M17.7 17.7l1.4 1.4"/>' +
+            '<path d="M2 12h2"/><path d="M20 12h2"/>' +
+            '<path d="M4.9 19.1l1.4-1.4"/><path d="M17.7 6.3l1.4-1.4"/>',
+        close: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
+        clear: '<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>' +
+            '<path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/>',
+        chevronLeft: '<path d="M15 18l-6-6 6-6"/>',
+        chevronRight: '<path d="M9 18l6-6-6-6"/>'
+    };
+
+    /** 生成 currentColor 线性 SVG 图标（纯函数，便于 Node 单测）。 */
+    function iconSvg(name, cls) {
+        var paths = Object.prototype.hasOwnProperty.call(ICONS, name) ? ICONS[name] : '';
+        if (!paths) { return ''; }
+        return '<svg class="' + (cls || 'term-svg') + '" viewBox="0 0 24 24" fill="none" ' +
+            'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
+            'stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths + '</svg>';
+    }
+
+    /** 把图标与文字一起写入按钮，保留原有文字标签。 */
+    function setButtonContent(el, iconName, label) {
+        if (!el) { return; }
+        el.innerHTML = iconSvg(iconName) + (label ? '<span class="term-btn-label">' + label + '</span>' : '');
+    }
+
     function clampFontSize(value) {
         var num = parseInt(value, 10);
         if (isNaN(num)) { return DEFAULT_FONT_SIZE; }
@@ -376,7 +409,8 @@
             }
             if (term) { term.options.theme = themeFor(themeMode); }
             if (els.btnTheme) {
-                els.btnTheme.textContent = themeMode === 'dark' ? '☀️ 浅色' : '🌙 深色';
+                var dark = themeMode === 'dark';
+                setButtonContent(els.btnTheme, dark ? 'sun' : 'moon', dark ? '浅色' : '深色');
             }
         }
         function fit() {
@@ -419,11 +453,12 @@
                 }
             }
             if (els.btnSidebarCollapse) {
-                els.btnSidebarCollapse.textContent = sidebar.collapsed ? '⟩' : '⟨';
+                els.btnSidebarCollapse.innerHTML = iconSvg(sidebar.collapsed ? 'chevronRight' : 'chevronLeft');
                 els.btnSidebarCollapse.title = sidebar.collapsed ? '展开会话列表' : '折叠会话列表';
+                els.btnSidebarCollapse.setAttribute('aria-label', els.btnSidebarCollapse.title);
             }
             if (els.btnToggleSidebar) {
-                els.btnToggleSidebar.textContent = sidebar.hidden ? '☰ 显示列表' : '☰ 会话列表';
+                setButtonContent(els.btnToggleSidebar, 'menu', sidebar.hidden ? '显示列表' : '会话列表');
             }
             persistSidebar();
             scheduleResize();
@@ -440,11 +475,11 @@
                 els.sidebarTitle.textContent = '会话列表 (' + sessions.length + ')';
             }
             if (els.sidebarFoot) {
-                els.sidebarFoot.textContent = '点击会话切换 · × 关闭会话';
+                els.sidebarFoot.textContent = '点击会话切换 · 可关闭单个会话';
             }
             els.sessionList.textContent = '';
             if (!sessions.length) {
-                els.sessionList.appendChild(makeEl('div', 'term-session-empty', '暂无会话，点击 ＋ 新建'));
+                els.sessionList.appendChild(makeEl('div', 'term-session-empty', '暂无会话，点击「新会话」新建'));
                 return;
             }
             sessions.forEach(function (item) {
@@ -469,9 +504,11 @@
                 });
                 li.appendChild(select);
 
-                var closeBtn = makeEl('button', 'term-session-close', '×');
+                var closeBtn = makeEl('button', 'term-session-close');
                 closeBtn.type = 'button';
                 closeBtn.title = '关闭此会话';
+                closeBtn.setAttribute('aria-label', '关闭此会话');
+                closeBtn.innerHTML = iconSvg('close');
                 closeBtn.addEventListener('click', function (e) {
                     if (e && e.stopPropagation) { e.stopPropagation(); }
                     closeSessionById(item.session);
@@ -557,7 +594,7 @@
                     setStatus('会话已退出' +
                         (data.exit_code === null || data.exit_code === undefined
                             ? '' : ' (' + data.exit_code + ')'));
-                    showError('终端进程已退出，可点击「＋ 新会话」重新打开。', 'info');
+                    showError('终端进程已退出，可点击「新会话」重新打开。', 'info');
                     refreshSessions();
                     return;
                 }
@@ -576,7 +613,7 @@
                     }
                     sessionId = '';
                     syncUrl();
-                    showError('终端会话已失效，请点击「＋ 新会话」。');
+                    showError('终端会话已失效，请点击「新会话」。');
                     refreshSessions();
                     return;
                 }
@@ -811,6 +848,22 @@
                 els.shell.value = shells.indexOf(state.shell) >= 0 ? state.shell : 'auto';
             }
             if (els.cwd) { els.cwd.value = state.cwd; }
+            // topbar 会转义声明式文本，故在此集中注入品牌与工具栏 SVG 图标
+            var brandEl = doc.querySelector ? doc.querySelector('.tb-brand') : null;
+            if (brandEl) {
+                brandEl.innerHTML = iconSvg('terminal', 'term-brand-svg') + '<span>Web 终端</span>';
+            }
+            setButtonContent(els.btnNewSession, 'plus', '新会话');
+            setButtonContent(els.btnClear, 'clear', '清屏');
+            setButtonContent(els.btnCloseSession, 'close', '关闭会话');
+            if (els.btnSidebarAdd) {
+                els.btnSidebarAdd.innerHTML = iconSvg('plus');
+                els.btnSidebarAdd.setAttribute('aria-label', '新建会话');
+            }
+            if (els.btnSidebarClose) {
+                els.btnSidebarClose.innerHTML = iconSvg('close');
+                els.btnSidebarClose.setAttribute('aria-label', '关闭会话列表');
+            }
             applySidebarMode();
 
             if (els.btnOpen) { els.btnOpen.addEventListener('click', openSession); }
@@ -1011,6 +1064,8 @@
         pickSessionByCwd: pickSessionByCwd,
         pickFallbackSession: pickFallbackSession,
         sidebarStateFrom: sidebarStateFrom,
+        ICONS: ICONS,
+        iconSvg: iconSvg,
         createController: createController
     };
 

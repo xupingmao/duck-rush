@@ -14,6 +14,7 @@ import time
 import unittest
 from typing import Any, Dict, Optional
 from unittest import mock
+from urllib.parse import quote
 
 PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if PROJECT_ROOT not in sys.path:
@@ -136,7 +137,9 @@ class AuthUtilTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('value="/"', page)
         self.assertIn('<div class="error" role="alert">&lt;script&gt;</div>', page)
-        self.assertIn("HttpOnly", auth_util.set_cookie_header(TEST_TOKEN))
+        header = auth_util.set_cookie_header(TEST_TOKEN)
+        self.assertNotIn("HttpOnly", header)
+        self.assertIn("SameSite=Lax", header)
         self.assertIn("Max-Age=0", auth_util.set_cookie_header("", clear=True))
 
     def test_login_limiter(self) -> None:
@@ -211,7 +214,7 @@ class WebAuthIntegrationTest(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertIn("访问令牌不正确", body.decode("utf-8"))
 
-        # 正确令牌写入 HttpOnly Cookie 并跳回目标页
+        # 正确令牌写入普通 Cookie 并跳回目标页
         form = "next=%2Fpages%2Fterminal.html&token=" + TEST_TOKEN
         status, headers, _ = self.request(
             "POST", "/login", form, {"Content-Type": "application/x-www-form-urlencoded"}
@@ -220,7 +223,7 @@ class WebAuthIntegrationTest(unittest.TestCase):
         self.assertEqual(headers.get("Location"), "/pages/terminal.html")
         cookie = headers.get("Set-Cookie", "")
         self.assertIn("duck_token=" + TEST_TOKEN, cookie)
-        self.assertIn("HttpOnly", cookie)
+        self.assertNotIn("HttpOnly", cookie)
         cookie_pair = cookie.split(";", 1)[0]
 
         # 带 Cookie 可访问页面与 API，且能打开任意目录的终端
@@ -255,25 +258,47 @@ class WebAuthIntegrationTest(unittest.TestCase):
             self.assertEqual(status, 200, hdr)
             self.assertTrue(json.loads(body.decode("utf-8"))["success"])
 
-        # 查询参数令牌：写 Cookie 且直接放行页面（保留 URL token，兼容禁用 Cookie 的内嵌面板）
-        status, headers, body = self.request(
+        # 查询参数令牌：写 Cookie 后 303 到剥离 token 的干净 URL
+        status, headers, _ = self.request(
             "GET", "/pages/terminal.html?session=abc&token=" + TEST_TOKEN
+        )
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/pages/terminal.html?session=abc")
+        cookie = headers.get("Set-Cookie", "")
+        self.assertIn("duck_token=" + TEST_TOKEN, cookie)
+        self.assertNotIn("HttpOnly", cookie)
+        status, _, body = self.request(
+            "GET", "/pages/terminal.html?session=abc",
+            headers={"Cookie": cookie.split(";", 1)[0]},
         )
         self.assertEqual(status, 200)
         self.assertIn("Web 终端", body.decode("utf-8"))
-        self.assertIn("Set-Cookie", headers)
-        self.assertIn("HttpOnly", headers.get("Set-Cookie", ""))
         status, _, body = self.request("GET", "/api/terminal/stats?token=" + TEST_TOKEN)
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(body.decode("utf-8"))["success"])
 
-        # 浏览器残留旧/无效 Cookie 时，正确的免登录 URL 仍应放行并覆盖旧 Cookie
-        status, headers, body = self.request(
+        # 浏览器残留旧/无效 Cookie 时，正确的免登录 URL 仍应覆盖旧 Cookie 并剥离 token
+        status, headers, _ = self.request(
             "GET", "/pages/terminal.html?token=" + TEST_TOKEN,
             headers={"Cookie": "duck_token=stale-old-token"},
         )
-        self.assertEqual(status, 200, body)
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/pages/terminal.html")
         self.assertIn("duck_token=" + TEST_TOKEN, headers.get("Set-Cookie", ""))
+
+        # /login 的 next 若携带 token，重定向时同样剥离
+        next_path = quote("/pages/terminal.html?token=" + TEST_TOKEN, safe="")
+        status, headers, _ = self.request(
+            "GET", "/login?next=" + next_path + "&token=" + TEST_TOKEN
+        )
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/pages/terminal.html")
+        form = "next=" + next_path + "&token=" + TEST_TOKEN
+        status, headers, _ = self.request(
+            "POST", "/login", form, {"Content-Type": "application/x-www-form-urlencoded"}
+        )
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/pages/terminal.html")
 
         # 退出清除 Cookie
         status, headers, _ = self.request("GET", "/logout")

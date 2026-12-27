@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Git 配置 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/git-config.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="gc-app">
+    <div id="gcTopbar"></div>
+
+    <div class="gc-error" id="gcError" hidden role="alert"></div>
+
+    <section class="gc-scope-bar" aria-label="配置作用域">
+        <div class="gc-scope-tabs" id="scopeTabs" role="tablist" aria-label="配置作用域">
+            <button class="gc-tab active" data-scope="global" role="tab" aria-selected="true" type="button">全局 global</button>
+            <button class="gc-tab" data-scope="local" role="tab" aria-selected="false" type="button">仓库 local</button>
+            <button class="gc-tab" data-scope="system" role="tab" aria-selected="false" type="button">系统 system</button>
+        </div>
+        <span class="gc-scope-hint" id="scopeHint"></span>
+        <div class="gc-repo-row" id="repoRow" hidden>
+            <label class="gc-repo-label" for="inpRepo">仓库路径</label>
+            <input class="gc-input" id="inpRepo" type="text" autocomplete="off" placeholder="输入 git 仓库路径，如 C:/workspace/00-myprojects/duck-rush">
+            <button class="gc-btn primary small" id="btnSwitchRepo" type="button">切换仓库</button>
+            <div class="gc-recent" id="recentRepos"></div>
+        </div>
+    </section>
+
+    <main class="gc-layout">
+        <section class="gc-panel gc-common-panel" aria-label="常用设置">
+            <div class="gc-panel-head">
+                <h2>⚡ 常用设置</h2>
+                <span class="gc-meta" id="commonMeta">显示当前生效值</span>
+            </div>
+            <div class="gc-common-body" id="commonList"><div class="gc-empty">加载中…</div></div>
+        </section>
+
+        <section class="gc-panel gc-entries-panel" aria-label="配置项列表">
+            <div class="gc-panel-head">
+                <h2>📋 配置项</h2>
+                <div class="gc-entries-tools">
+                    <div class="gc-view-tabs" id="viewTabs" role="tablist" aria-label="配置视图">
+                        <button class="gc-tab active" data-view="effective" role="tab" aria-selected="true" type="button">生效链</button>
+                        <button class="gc-tab" data-view="scope" role="tab" aria-selected="false" type="button">当前作用域</button>
+                    </div>
+                    <input class="gc-input gc-search" id="inpSearch" type="search" autocomplete="off" placeholder="搜索 key / value…">
+                    <button class="gc-btn primary small" id="btnAdd" type="button">＋ 新增配置</button>
+                </div>
+            </div>
+            <div class="gc-list-head" aria-hidden="true">
+                <span>配置项</span><span>值</span><span>来源</span><span>操作</span>
+            </div>
+            <div class="gc-list" id="entryList"><div class="gc-empty">加载中…</div></div>
+            <div class="gc-list-foot">
+                <span class="gc-meta" id="listMeta">0 项</span>
+                <span class="gc-meta" id="gitVersion"></span>
+            </div>
+        </section>
+    </main>
+</div>
+
+<!-- 新增/编辑配置弹窗 -->
+<div class="gc-overlay" id="entryModal" hidden>
+    <div class="gc-dialog" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+        <div class="gc-dialog-head">
+            <h2 id="entryModalTitle">新增配置</h2>
+            <button class="gc-btn ghost small" id="btnEntryClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <form id="entryForm" autocomplete="off">
+            <div class="gc-field">
+                <label for="inpKey">配置项 key</label>
+                <input class="gc-input" id="inpKey" type="text" maxlength="256" required placeholder="如 user.name / alias.st">
+                <span class="gc-field-hint" id="keyHint">格式：section.key，如 user.name、alias.lg</span>
+            </div>
+            <div class="gc-field" id="modalScopeField">
+                <label>作用域</label>
+                <div class="gc-scope-tabs gc-modal-scope" id="modalScopeTabs" role="tablist" aria-label="写入作用域">
+                    <button class="gc-tab active" data-scope="global" role="tab" aria-selected="true" type="button">全局 global</button>
+                    <button class="gc-tab" data-scope="local" role="tab" aria-selected="false" type="button">仓库 local</button>
+                </div>
+            </div>
+            <div class="gc-field">
+                <label for="inpValue">配置值</label>
+                <textarea class="gc-textarea" id="inpValue" rows="3" maxlength="4096" placeholder="输入配置值（最多 4096 字节）"></textarea>
+                <span class="gc-field-hint">留空可用于无显式值的布尔型配置；修改会覆盖同名旧值。</span>
+            </div>
+            <div class="gc-example" id="entryExample">
+                <div class="gc-example-head">
+                    <span>💡 示例说明</span>
+                    <button class="gc-btn small" id="btnFillExample" type="button">填入示例值</button>
+                </div>
+                <p class="gc-example-desc" id="entryExampleDesc"></p>
+                <div class="gc-example-lines">
+                    <span>示例值：<code id="entryExampleValue"></code></span>
+                    <span>命令行：<code id="entryExampleCmd"></code></span>
+                </div>
+            </div>
+            <div class="gc-dialog-actions">
+                <button class="gc-btn primary" type="submit" id="btnEntrySave">保存</button>
+                <button class="gc-btn" type="button" id="btnEntryCancel">取消</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 原始配置文件弹窗 -->
+<div class="gc-overlay" id="rawModal" hidden>
+    <div class="gc-dialog gc-dialog-wide" role="dialog" aria-modal="true" aria-labelledby="rawModalTitle">
+        <div class="gc-dialog-head">
+            <h2 id="rawModalTitle">原始配置文件</h2>
+            <button class="gc-btn ghost small" id="btnRawClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <p class="gc-raw-path" id="rawPath"></p>
+        <textarea class="gc-textarea gc-raw-editor" id="rawContent" rows="16" spellcheck="false" placeholder="[user]\n\tname = ..."></textarea>
+        <p class="gc-field-hint">保存前会用 git 校验语法，并自动备份原文件到用户数据目录；系统级配置只读。</p>
+        <div class="gc-dialog-actions">
+            <button class="gc-btn primary" type="button" id="btnRawSave">保存文件</button>
+            <button class="gc-btn" type="button" id="btnRawCancel">取消</button>
+        </div>
+    </div>
+</div>
+
+<!-- 删除确认弹窗 -->
+<div class="gc-overlay" id="confirmModal" hidden>
+    <div class="gc-dialog gc-dialog-small" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="gc-dialog-head">
+            <h2 id="confirmTitle">确认删除</h2>
+            <button class="gc-btn ghost small" id="btnConfirmClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <p class="gc-confirm-text" id="confirmMessage"></p>
+        <div class="gc-dialog-actions">
+            <button class="gc-btn danger" type="button" id="btnConfirmOk">删除</button>
+            <button class="gc-btn" type="button" id="btnConfirmCancel">取消</button>
+        </div>
+    </div>
+</div>
+
+<div class="gc-toast" id="gcToast" hidden role="status"></div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/git-config.js"></script>
+</body>
+</html>

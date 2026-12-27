@@ -141,6 +141,12 @@
   font-size: 15px;
   line-height: 1.4;
 }
+.command-suggestion-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  margin: 0 auto;
+}
 .command-suggestion-main {
   flex: 1;
   min-width: 0;
