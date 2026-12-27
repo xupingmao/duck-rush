@@ -80,7 +80,13 @@ def request_from_environ(
     path = api_path if api_path is not None else (
         str(environ.get("PATH_INFO", "") or "").rstrip("/") or "/"
     )
-    return Request(path, query, body, method, Message(), (host, port))
+    headers = Message()
+    for key, value in environ.items():
+        if key.startswith("HTTP_") and isinstance(value, str):
+            headers[key[5:].replace("_", "-").title()] = value
+    if environ.get("CONTENT_TYPE"):
+        headers["Content-Type"] = str(environ["CONTENT_TYPE"])
+    return Request(path, query, body, method, headers, (host, port))
 
 
 def _result_body(result: Any) -> bytes:

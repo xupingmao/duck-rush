@@ -123,6 +123,13 @@ const menuConfig = [
         description: "生成与解析 UUID：支持 v1/v3/v4/v5/v7、多种输出格式、命名空间命名与批量校验，与 duck-uuid CLI 共用核心。需要以 HTTP 模式启动。"
     },
     {
+        id: 'pass-manager',
+        name: '账号密码管理',
+        icon: "🔐",
+        url: 'pages/pass.html',
+        description: "口令加密的账号密码保险箱：录入网站/账号/密码/注册时间/标签/备注，查看密码自动记录访问日志并统计使用频率，与 duck-pass CLI 共享加密数据。需要以 HTTP 模式启动。"
+    },
+    {
         id: 'calculator',
         name: '计算器',
         icon: "🔢",

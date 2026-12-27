@@ -583,7 +583,8 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers",
-                             "Content-Type, Authorization, X-Duck-Token")
+                             "Content-Type, Authorization, X-Duck-Token, "
+                             "X-Duck-Vault-Key, X-Duck-Vault-New-Key")
             self.send_header("Access-Control-Max-Age", "86400")
 
     def end_headers(self) -> None:
@@ -635,6 +636,19 @@ class DuckRequestHandler(SimpleHTTPRequestHandler):
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
         })
+        # 透传业务自定义头（如保险箱 X-Duck-Vault-Key）为 CGI HTTP_* 环境变量。
+        # 先清除父进程继承的 HTTP_*，避免串入无关环境；只放行业务需要的头，
+        # 不把 Cookie 等敏感头写进子进程环境。
+        for key in list(env):
+            if key.startswith("HTTP_"):
+                del env[key]
+        for name, value in self.headers.items():
+            lower = str(name).lower()
+            if lower != "authorization" and not lower.startswith("x-duck-"):
+                continue
+            norm = re.sub(r"[^A-Za-z0-9-]", "_", str(name).upper())
+            if norm:
+                env["HTTP_" + norm.replace("-", "_")] = str(value)
         return env
 
     def _run_cgi_process(

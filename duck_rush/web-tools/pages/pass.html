@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>账号密码管理 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/pass.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="pass-app">
+    <div id="passTopbar"></div>
+
+    <div class="pass-error" id="passError" hidden role="alert"></div>
+
+    <main class="pass-lock" id="lockView">
+        <div class="pass-lock-card">
+            <div class="pass-lock-icon" aria-hidden="true">🔐</div>
+            <h2 id="lockTitle">解锁账号保险箱</h2>
+            <p class="pass-lock-desc" id="lockDesc">请输入保险箱口令以解密数据；口令不会写入磁盘或 URL。</p>
+            <form class="pass-lock-form" id="unlockForm" autocomplete="off">
+                <label class="pass-field" for="inpPassphrase">
+                    <span>保险箱口令</span>
+                    <input class="pass-input" id="inpPassphrase" type="password" placeholder="至少 6 个字符" autocomplete="off">
+                </label>
+                <label class="pass-field" id="confirmRow" hidden for="inpConfirm">
+                    <span>确认口令</span>
+                    <input class="pass-input" id="inpConfirm" type="password" placeholder="再次输入相同口令" autocomplete="off">
+                </label>
+                <div class="pass-lock-actions">
+                    <button class="pass-btn primary" id="btnUnlock" type="submit">解锁</button>
+                </div>
+            </form>
+            <div class="pass-lock-meta" id="lockMeta"></div>
+            <div class="pass-lock-tools">
+                <button class="pass-btn small" id="btnLockGenerate" type="button">生成随机密码</button>
+                <span class="pass-gen-output" id="lockGenOutput"></span>
+            </div>
+        </div>
+    </main>
+
+    <main class="pass-layout" id="mainView" hidden>
+        <aside class="pass-sidebar">
+            <div class="pass-sidebar-head">
+                <div class="pass-tabbar" role="tablist" aria-label="视图切换">
+                    <button class="pass-tab active" id="tabItems" type="button" role="tab" aria-selected="true">账号列表</button>
+                    <button class="pass-tab" id="tabStats" type="button" role="tab" aria-selected="false">使用统计</button>
+                </div>
+                <div class="pass-search-row" id="sidebarFilters">
+                    <input class="pass-input" id="inpSearch" type="search" placeholder="搜索网站 / 账号 / 标签 / 备注…" autocomplete="off">
+                    <div class="pass-filter-row">
+                        <select class="pass-select" id="selTag" title="按标签筛选" aria-label="按标签筛选">
+                            <option value="">全部标签</option>
+                        </select>
+                        <select class="pass-select pass-sort" id="selSort" title="排序方式" aria-label="排序方式">
+                            <option value="site">按网站</option>
+                            <option value="usage">按使用频率</option>
+                            <option value="last_access">按最近访问</option>
+                            <option value="recent">按创建时间</option>
+                            <option value="id">按编号</option>
+                        </select>
+                    </div>
+                    <div class="pass-sidebar-bar">
+                        <span class="pass-list-meta" id="listMeta">0 条账号</span>
+                        <button class="pass-btn primary small" id="btnNew" type="button">＋ 新增账号</button>
+                    </div>
+                </div>
+            </div>
+            <div class="pass-entry-list" id="entryList" aria-label="账号列表"></div>
+        </aside>
+
+        <section class="pass-detail">
+            <div class="pass-empty" id="emptyState">
+                <div class="pass-empty-icon">🦆</div>
+                <p>从左侧选择一个账号，或点击「＋ 新增账号」开始录入</p>
+            </div>
+
+            <div class="pass-detail-body" id="detailView" hidden>
+                <div class="pass-detail-head">
+                    <div class="pass-detail-title-wrap">
+                        <h2 class="pass-detail-title" id="detailSite"></h2>
+                        <span class="pass-detail-meta" id="detailMeta"></span>
+                    </div>
+                    <div class="pass-detail-actions">
+                        <button class="pass-btn small" id="btnEdit" type="button">编辑</button>
+                        <button class="pass-btn danger small" id="btnDelete" type="button">删除</button>
+                    </div>
+                </div>
+
+                <div class="pass-field-grid">
+                    <div class="pass-info-row">
+                        <span class="pass-info-label">账号</span>
+                        <span class="pass-info-value" id="detailAccount"></span>
+                        <button class="pass-btn small" id="btnCopyAccount" type="button">复制</button>
+                    </div>
+                    <div class="pass-info-row">
+                        <span class="pass-info-label">密码</span>
+                        <span class="pass-info-value pass-secret" id="detailPassword">••••••••••</span>
+                        <div class="pass-row-actions">
+                            <button class="pass-btn primary small" id="btnReveal" type="button">查看密码</button>
+                            <button class="pass-btn small" id="btnHide" type="button" hidden>隐藏</button>
+                            <button class="pass-btn small" id="btnCopyPass" type="button" hidden>复制</button>
+                        </div>
+                    </div>
+                    <div class="pass-info-row">
+                        <span class="pass-info-label">注册时间</span>
+                        <span class="pass-info-value" id="detailRegistered"></span>
+                    </div>
+                    <div class="pass-info-row">
+                        <span class="pass-info-label">标签</span>
+                        <span class="pass-info-value" id="detailTags"></span>
+                    </div>
+                    <div class="pass-info-row">
+                        <span class="pass-info-label">备注</span>
+                        <span class="pass-info-value pass-note" id="detailNote"></span>
+                    </div>
+                    <div class="pass-info-row">
+                        <span class="pass-info-label">使用频率</span>
+                        <span class="pass-info-value" id="detailUsage"></span>
+                    </div>
+                </div>
+                <p class="pass-reveal-hint">查看密码会记录访问日志，并计入使用频率统计；密码默认隐藏且 60 秒后自动遮蔽。</p>
+            </div>
+
+            <div class="pass-stats" id="statsView" hidden>
+                <div class="pass-stats-cards" id="statsCards"></div>
+
+                <div class="pass-stats-section">
+                    <h3>使用频率排行</h3>
+                    <div class="pass-bars" id="statsBars"></div>
+                </div>
+
+                <div class="pass-stats-section">
+                    <h3>近 14 天访问趋势</h3>
+                    <div class="pass-daily" id="statsDaily"></div>
+                </div>
+
+                <div class="pass-stats-section">
+                    <h3>最近访问日志</h3>
+                    <div class="pass-logs" id="statsLogs"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+
+<div class="pass-toast" id="passToast" hidden role="status"></div>
+
+<div class="pass-modal-overlay" id="editModal" hidden>
+    <div class="pass-modal" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+        <div class="pass-modal-head">
+            <h3 id="editTitle">新增账号</h3>
+            <button class="pass-icon-btn" id="btnEditClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <form class="pass-modal-form" id="editForm" autocomplete="off">
+            <div class="pass-modal-error" id="editError" hidden role="alert"></div>
+            <label class="pass-field" for="inpSite">
+                <span>网站 <em>*</em></span>
+                <input class="pass-input" id="inpSite" type="text" maxlength="512" required placeholder="如 github.com">
+            </label>
+            <label class="pass-field" for="inpAccount">
+                <span>账号 <em>*</em></span>
+                <input class="pass-input" id="inpAccount" type="text" maxlength="512" required placeholder="用户名或邮箱">
+            </label>
+            <div class="pass-field">
+                <span>密码 <em>*</em></span>
+                <div class="pass-inline-row">
+                    <input class="pass-input" id="inpPassword" type="text" maxlength="1024" required placeholder="输入密码或点击生成">
+                    <button class="pass-btn small" id="btnGenPassword" type="button">生成</button>
+                </div>
+            </div>
+            <div class="pass-form-grid">
+                <label class="pass-field" for="inpRegistered">
+                    <span>注册时间（可选）</span>
+                    <input class="pass-input" id="inpRegistered" type="date">
+                </label>
+                <label class="pass-field" for="inpTags">
+                    <span>标签（逗号分隔）</span>
+                    <input class="pass-input" id="inpTags" type="text" placeholder="如 工作,开发">
+                </label>
+            </div>
+            <label class="pass-field" for="inpNote">
+                <span>备注</span>
+                <textarea class="pass-textarea" id="inpNote" rows="3" placeholder="安全提示、备用邮箱等…"></textarea>
+            </label>
+            <div class="pass-modal-actions">
+                <button class="pass-btn" id="btnEditCancel" type="button">取消</button>
+                <button class="pass-btn primary" id="btnEditSave" type="submit">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="pass-modal-overlay" id="confirmModal" hidden>
+    <div class="pass-modal pass-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="pass-modal-head">
+            <h3 id="confirmTitle">确认</h3>
+            <button class="pass-icon-btn" id="btnConfirmClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <p class="pass-modal-message" id="confirmMessage"></p>
+        <div class="pass-modal-actions">
+            <button class="pass-btn" id="btnConfirmCancel" type="button">取消</button>
+            <button class="pass-btn danger" id="btnConfirmOk" type="button">确定</button>
+        </div>
+    </div>
+</div>
+
+<div class="pass-modal-overlay" id="chpassModal" hidden>
+    <div class="pass-modal pass-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="chpassTitle">
+        <div class="pass-modal-head">
+            <h3 id="chpassTitle">修改保险箱口令</h3>
+            <button class="pass-icon-btn" id="btnChpassClose" type="button" aria-label="关闭">×</button>
+        </div>
+        <form class="pass-modal-form" id="chpassForm" autocomplete="off">
+            <div class="pass-modal-error" id="chpassError" hidden role="alert"></div>
+            <label class="pass-field" for="inpNewPass">
+                <span>新口令（至少 6 个字符）</span>
+                <input class="pass-input" id="inpNewPass" type="password" autocomplete="off">
+            </label>
+            <label class="pass-field" for="inpNewPassConfirm">
+                <span>确认新口令</span>
+                <input class="pass-input" id="inpNewPassConfirm" type="password" autocomplete="off">
+            </label>
+            <div class="pass-modal-actions">
+                <button class="pass-btn" id="btnChpassCancel" type="button">取消</button>
+                <button class="pass-btn primary" id="btnChpassSave" type="submit">修改口令</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/pass.js"></script>
+</body>
+</html>
