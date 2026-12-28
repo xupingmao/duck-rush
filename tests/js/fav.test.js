@@ -92,4 +92,51 @@ test('terminalUrl encodes directory path and navigateToTerminal routes via shell
     assert.strictEqual(FavApp.navigateToTerminal(null, dir), 'none');
 });
 
+test('fileBrowserUrl encodes file and directory paths for file-browser.html', () => {
+    const dir = 'C:\\work\\项目 1';
+    assert.strictEqual(FavApp.fileBrowserUrl(dir),
+        'pages/file-browser.html?path=' + encodeURIComponent(dir));
+    assert.strictEqual(FavApp.fileBrowserUrl(''),
+        'pages/file-browser.html?path=');
+    assert.strictEqual(FavApp.fileBrowserHref(dir),
+        'file-browser.html?path=' + encodeURIComponent(dir));
+});
+
+test('navigateToModule adjusts relative path when fav.html is opened standalone', () => {
+    const standalone = {
+        top: null,
+        location: { href: 'http://localhost:8000/pages/fav.html?token=abc' }
+    };
+    standalone.top = standalone;
+    assert.strictEqual(FavApp.navigateToFileBrowser(standalone, 'C:\\work\\note.md'), 'location');
+    assert.strictEqual(standalone.location.href,
+        'http://localhost:8000/pages/file-browser.html?path=' + encodeURIComponent('C:\\work\\note.md'));
+    assert.strictEqual(FavApp.navigateToTerminal(standalone, 'C:\\work'), 'location');
+    assert.strictEqual(standalone.location.href,
+        'http://localhost:8000/pages/terminal.html?cwd=' + encodeURIComponent('C:\\work'));
+});
+
+test('navigateToFileBrowser routes via shell postMessage or direct location', () => {
+    const path = 'C:\\work\\note.md';
+    const posted = [];
+    const iframeWin = {
+        top: { postMessage: (msg, origin) => posted.push({ msg, origin }) },
+        location: { href: 'pages/fav.html' }
+    };
+    assert.strictEqual(FavApp.navigateToFileBrowser(iframeWin, path), 'message');
+    assert.deepStrictEqual(posted, [{
+        msg: { source: 'module', type: 'navigate', url: FavApp.fileBrowserUrl(path) },
+        origin: '*'
+    }]);
+    assert.strictEqual(iframeWin.location.href, 'pages/fav.html');
+
+    const standalone = { top: null, location: { href: 'pages/fav.html' } };
+    standalone.top = standalone;
+    assert.strictEqual(FavApp.navigateToFileBrowser(standalone, path), 'location');
+    assert.strictEqual(standalone.location.href, FavApp.fileBrowserUrl(path));
+    assert.strictEqual(FavApp.navigateToFileBrowser(null, path), 'none');
+    assert.strictEqual(FavApp.navigateToModule(standalone, 'pages/file-browser.html'), 'location');
+    assert.strictEqual(standalone.location.href, 'pages/file-browser.html');
+});
+
 console.log('  ' + passed + ' passed');

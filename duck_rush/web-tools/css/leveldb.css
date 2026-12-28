@@ -1,0 +1,272 @@
+/* ============================================================
+ * leveldb.css — LevelDB 浏览器 Web 界面
+ * ============================================================ */
+
+:root {
+  --ldb-bg: #eef2f8;
+  --ldb-surface: #ffffff;
+  --ldb-surface-alt: #f6f8fc;
+  --ldb-text: #1c2030;
+  --ldb-dim: #5b6472;
+  --ldb-border: rgba(15, 23, 42, 0.14);
+  --ldb-accent: #6d4bff;
+  --ldb-accent-soft: #eeeaff;
+  --ldb-danger: #dc2626;
+  --ldb-danger-soft: #fdecec;
+  --ldb-success: #15803d;
+  --ldb-input: #ffffff;
+  --ldb-hover: #f0f2fb;
+  --ldb-code-bg: #f3f4f8;
+  --ldb-overlay: rgba(15, 23, 42, 0.45);
+  --ldb-toast-bg: #1f2937;
+  --ldb-toast-text: #ffffff;
+  --ldb-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="dark"] {
+  --ldb-bg: #12141d;
+  --ldb-surface: #1b1e2a;
+  --ldb-surface-alt: #232736;
+  --ldb-text: #e7e9ee;
+  --ldb-dim: #9aa0ad;
+  --ldb-border: rgba(255, 255, 255, 0.13);
+  --ldb-accent: #9b83ff;
+  --ldb-accent-soft: #2e2654;
+  --ldb-danger: #f87171;
+  --ldb-danger-soft: #3a2024;
+  --ldb-success: #4ade80;
+  --ldb-input: rgba(0, 0, 0, 0.28);
+  --ldb-hover: rgba(155, 131, 255, 0.12);
+  --ldb-code-bg: rgba(0, 0, 0, 0.34);
+  --ldb-overlay: rgba(0, 0, 0, 0.62);
+  --ldb-toast-bg: #111827;
+  --ldb-toast-text: #f3f4f6;
+  --ldb-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ldb-text);
+  background: var(--ldb-bg);
+  overflow: hidden;
+}
+
+.ldb-app { display: flex; flex-direction: column; height: 100vh; gap: 12px; padding: 0 16px 16px; }
+.standalone-only { display: none; }
+body.standalone .standalone-only { display: inline-flex; }
+
+.ldb-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 6px 12px;
+  border: 1px solid var(--ldb-border);
+  border-radius: 7px;
+  background: var(--ldb-surface);
+  color: var(--ldb-text);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ldb-btn:hover { background: var(--ldb-hover); border-color: var(--ldb-accent); }
+.ldb-btn:focus-visible { outline: 2px solid var(--ldb-accent); outline-offset: 1px; }
+.ldb-btn:disabled { opacity: 0.55; cursor: default; }
+.ldb-btn.small { padding: 4px 9px; font-size: 12px; }
+.ldb-btn.primary { background: var(--ldb-accent); border-color: var(--ldb-accent); color: #fff; }
+.ldb-btn.primary:hover { filter: brightness(1.08); background: var(--ldb-accent); }
+.ldb-btn.danger { color: var(--ldb-danger); }
+.ldb-btn.danger:hover { border-color: var(--ldb-danger); }
+.ldb-btn.ghost { background: transparent; border-color: transparent; }
+
+.ldb-input, .ldb-textarea {
+  padding: 6px 10px;
+  border: 1px solid var(--ldb-border);
+  border-radius: 7px;
+  background: var(--ldb-input);
+  color: var(--ldb-text);
+  font: inherit;
+  min-width: 0;
+}
+.ldb-input:focus, .ldb-textarea:focus { outline: 2px solid var(--ldb-accent); outline-offset: -1px; }
+.ldb-textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ldb-label { color: var(--ldb-dim); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ldb-meta { color: var(--ldb-dim); font-size: 12px; }
+
+.ldb-error {
+  padding: 10px 14px;
+  border: 1px solid var(--ldb-danger);
+  border-radius: 8px;
+  background: var(--ldb-danger-soft);
+  color: var(--ldb-danger);
+  font-size: 13px;
+}
+
+/* 路径与最近数据库 */
+.ldb-db-bar, .ldb-filter-bar {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--ldb-border);
+  border-radius: 10px;
+  background: var(--ldb-surface);
+  box-shadow: var(--ldb-shadow);
+}
+.ldb-db-row, .ldb-recent-row, .ldb-filter-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.ldb-db-row .ldb-input { flex: 1 1 360px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.ldb-recent-list { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; flex-wrap: wrap; }
+.ldb-recent-chip {
+  max-width: 320px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 3px 10px;
+  border: 1px solid var(--ldb-border);
+  border-radius: 14px;
+  background: var(--ldb-surface-alt);
+  color: var(--ldb-text);
+  font: inherit; font-size: 12px;
+  cursor: pointer;
+}
+.ldb-recent-chip:hover { border-color: var(--ldb-accent); color: var(--ldb-accent); }
+.ldb-recent-chip.active { background: var(--ldb-accent-soft); border-color: var(--ldb-accent); color: var(--ldb-accent); }
+
+.ldb-tabs {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ldb-border);
+  border-radius: 8px;
+  background: var(--ldb-surface-alt);
+  width: fit-content;
+}
+.ldb-tab {
+  padding: 4px 10px;
+  border: 0; border-radius: 6px;
+  background: transparent; color: var(--ldb-dim);
+  font: inherit; font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ldb-tab:hover { color: var(--ldb-text); }
+.ldb-tab.active { background: var(--ldb-surface); color: var(--ldb-accent); font-weight: 600; box-shadow: var(--ldb-shadow); }
+.ldb-tabs-mini .ldb-tab { padding: 2px 8px; font-size: 11px; }
+.ldb-sep { width: 1px; height: 22px; background: var(--ldb-border); }
+.ldb-filter-input { flex: 1 1 170px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+
+/* 主列表 */
+.ldb-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex; flex-direction: column;
+  border: 1px solid var(--ldb-border);
+  border-radius: 10px;
+  background: var(--ldb-surface);
+  box-shadow: var(--ldb-shadow);
+  overflow: hidden;
+}
+.ldb-table-head, .ldb-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.1fr) minmax(200px, 2fr) 84px 132px;
+  gap: 12px;
+  align-items: center;
+}
+.ldb-table-head {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ldb-border);
+  background: var(--ldb-surface-alt);
+  color: var(--ldb-dim);
+  font-size: 12px; font-weight: 600;
+}
+.ldb-col-size, .ldb-col-ops { text-align: right; }
+.ldb-list { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.ldb-row {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ldb-border);
+  min-height: 44px;
+}
+.ldb-row:hover { background: var(--ldb-hover); }
+.ldb-cell-code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ldb-cell-key { color: var(--ldb-accent); }
+.ldb-cell-val { color: var(--ldb-text); }
+.ldb-binary-badge {
+  display: inline-block; margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--ldb-accent-soft); color: var(--ldb-accent);
+  font-size: 10px; font-weight: 600;
+}
+.ldb-cell-size { text-align: right; color: var(--ldb-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ldb-row-ops { display: flex; gap: 6px; justify-content: flex-end; }
+.ldb-empty { padding: 40px 20px; text-align: center; color: var(--ldb-dim); }
+.ldb-pager {
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--ldb-border);
+  background: var(--ldb-surface-alt);
+}
+.ldb-pager-actions { display: flex; align-items: center; gap: 10px; }
+
+/* 弹窗 */
+.ldb-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  background: var(--ldb-overlay);
+}
+.ldb-dialog {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 40px);
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--ldb-border);
+  border-radius: 12px;
+  background: var(--ldb-surface);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
+  overflow: auto;
+}
+.ldb-dialog-wide { width: min(760px, 100%); }
+.ldb-dialog-small { width: min(440px, 100%); }
+.ldb-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ldb-dialog-head h2 { margin: 0; font-size: 16px; }
+.ldb-field { display: flex; flex-direction: column; gap: 6px; }
+.ldb-field label { font-size: 12px; font-weight: 600; color: var(--ldb-dim); }
+.ldb-field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ldb-field-hint { color: var(--ldb-dim); font-size: 12px; }
+.ldb-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ldb-confirm-text { margin: 0; color: var(--ldb-text); word-break: break-all; }
+
+/* 新建数据库扩展区（嵌入 FilePicker 弹窗） */
+.ldb-create-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ldb-create-row .ldb-label { flex-shrink: 0; }
+.ldb-create-row .ldb-input { flex: 1 1 200px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+
+/* Toast */
+.ldb-toast {
+  position: fixed; right: 20px; bottom: 20px; z-index: 200;
+  max-width: 420px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--ldb-toast-bg); color: var(--ldb-toast-text);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+  font-size: 13px;
+}
+
+@media (max-width: 820px) {
+  .ldb-table-head, .ldb-row { grid-template-columns: minmax(120px, 1fr) minmax(120px, 1.4fr) 64px 96px; gap: 8px; }
+  .ldb-filter-input { flex-basis: 130px; }
+}

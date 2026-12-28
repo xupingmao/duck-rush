@@ -3,13 +3,37 @@
 # @since 2022/01/26 20:36:25
 # @modified 2022/01/27 11:48:50
 # @filename code-count-lines.py
+"""代码行统计工具。
+
+默认跳过隐藏文件与隐藏目录(名称以 . 开头, Windows 下含标记为隐藏的文件);
+加 -H/--include-hidden 可强制统计隐藏文件与隐藏目录。
+"""
 
 import os
 import sys
+import stat
 import argparse
 import logging
 import fnmatch
 import typing
+
+
+def is_hidden(path: str) -> bool:
+    """判断路径是否为隐藏文件/目录
+
+    * 名称以 '.' 开头(类 Unix 约定, 也适用于 Windows 下的 .git 等)
+    * Windows 下额外识别设置了 FILE_ATTRIBUTE_HIDDEN (0x2) 的文件
+    """
+    basename = os.path.basename(path.rstrip(os.sep))
+    if basename.startswith("."):
+        return True
+    if os.name == "nt":
+        try:
+            if os.stat(path).st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN:
+                return True
+        except (AttributeError, OSError):
+            pass
+    return False
 
 class CommentType:
     HASH = 1 # `#`号注释比如python
@@ -145,14 +169,17 @@ class MyPrinter:
 
 class CodeCounter:
 
-    def __init__(self, dirname_list, exclude_dirname = None, debug=False):
+    def __init__(self, dirname_list: typing.List[str], exclude_dirname: typing.Optional[str] = None,
+                 debug: bool = False, include_hidden: bool = False):
         self.dirname_list = dirname_list
         self.exclude_dirname = exclude_dirname
-        self.blank_lines_dict = dict()
-        self.code_lines_dict = dict() # dict[code_type, code_lines]
-        self.files_dict = dict()
-        self.comment_dict = dict()
-        self.exclude_dirs = set()
+        self.debug = debug
+        self.include_hidden = include_hidden
+        self.blank_lines_dict: typing.Dict[str, int] = dict()
+        self.code_lines_dict: typing.Dict[str, int] = dict() # dict[code_type, code_lines]
+        self.files_dict: typing.Dict[str, int] = dict()
+        self.comment_dict: typing.Dict[str, int] = dict()
+        self.exclude_dirs: typing.Set[str] = set()
 
     def set_exclude_dirs(self, exclude_dirs):
         if exclude_dirs is None:
@@ -216,17 +243,22 @@ class CodeCounter:
     def count(self):
         for dirname in self.dirname_list:
             for root, dirs, files in os.walk(dirname):
+                if not self.include_hidden:
+                    # 原地裁剪 dirs, 避免 os.walk 进入隐藏目录
+                    dirs[:] = [d for d in dirs if not is_hidden(os.path.join(root, d))]
                 for fname in files:
                     fpath = os.path.join(root, fname)
                     fpath = os.path.abspath(fpath)
+                    if not self.include_hidden and is_hidden(fpath):
+                        continue
                     if self.need_exclude(fpath):
                         continue
-                    
+
                     code_type = self.get_code_type(fpath)
                     if code_type is None:
                         continue
 
-                    self.count_lines(code_type, fpath)   
+                    self.count_lines(code_type, fpath)
 
     def print_info(self):
         pt = MyPrinter(["Language".ljust(20), "files", "blank".ljust(10), "comment".ljust(10), "code".rjust(10)])
@@ -256,16 +288,18 @@ class CodeCounter:
 
 
 def main():
-    parser = argparse.ArgumentParser(description = "代码行统计工具")
+    parser = argparse.ArgumentParser(description = "代码行统计工具(默认跳过隐藏文件与隐藏目录)")
     parser.add_argument("dirname", help = "代码文件夹", default = ["./"], nargs = "*")
     parser.add_argument("--exclude", help = "排除的文件夹", nargs = "*")
+    parser.add_argument("-H", "--include-hidden", "--hidden", dest="include_hidden",
+                        help="统计隐藏文件与隐藏目录(默认跳过)", default=False, action="store_true")
     parser.add_argument("--debug", help="是否开启调试", default=False, action="store_true")
     args = parser.parse_args()
 
     if args.debug:
         print(f"[DEBUG] args={args}")
-        
-    counter = CodeCounter(args.dirname, debug=args.debug)
+
+    counter = CodeCounter(args.dirname, debug=args.debug, include_hidden=args.include_hidden)
     counter.set_exclude_dirs(args.exclude)    
     counter.count()
     counter.print_info()

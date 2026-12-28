@@ -61,6 +61,7 @@ body {
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   transition: background 0.15s, border-color 0.15s;
 }
 .fav-btn:hover { background: var(--fav-hover); }

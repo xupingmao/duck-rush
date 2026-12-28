@@ -119,22 +119,49 @@
         return 'pages/terminal.html?cwd=' + encodeURIComponent(String(path || ''));
     }
 
+    /** 构造相对于工具中心根目录的文件浏览器地址（供外壳 postMessage 导航）。 */
+    function fileBrowserUrl(path) {
+        return 'pages/file-browser.html?path=' + encodeURIComponent(String(path || ''));
+    }
+
+    /** 构造相对于收藏夹页面本身的文件浏览器 href（供 <a> 直接跳转 / 新标签打开）。 */
+    function fileBrowserHref(path) {
+        return fileBrowserUrl(path).replace(/^pages\//, '');
+    }
+
     /**
-     * 跳转到 Web 终端并打开指定目录：
-     * 内嵌于工具中心时由外壳 postMessage 驱动导航，独立打开时直接跳转。
+     * 跳转到工具中心内的其他模块：
+     * 内嵌于工具中心时由外壳 postMessage 驱动导航（target 相对工具中心根目录），
+     * 独立打开时按当前页面所在目录修正相对路径后直接跳转。
      */
-    function navigateToTerminal(win, path) {
-        var target = terminalUrl(path);
+    function navigateToModule(win, target) {
         var top = win && win.top ? win.top : null;
         if (top && top !== win && top.postMessage) {
             top.postMessage({ source: 'module', type: 'navigate', url: target }, '*');
             return 'message';
         }
         if (win && win.location) {
-            win.location.href = target;
+            var href = String(win.location.href || '').replace(/[?#].*$/, '');
+            var next = target;
+            if (/^https?:\/\//i.test(href) && /^pages\//.test(target)) {
+                var root = href.replace(/\/pages\/[^/]*$/, '/');
+                if (root.charAt(root.length - 1) !== '/') { root += '/'; }
+                next = root + target;
+            }
+            win.location.href = next;
             return 'location';
         }
         return 'none';
+    }
+
+    /** 跳转到 Web 终端并打开指定目录。 */
+    function navigateToTerminal(win, path) {
+        return navigateToModule(win, terminalUrl(path));
+    }
+
+    /** 跳转到文件浏览器并打开指定文件或目录。 */
+    function navigateToFileBrowser(win, path) {
+        return navigateToModule(win, fileBrowserUrl(path));
     }
 
     var Api = {
@@ -160,7 +187,11 @@
         formatSize: formatSize,
         iconFor: iconFor,
         terminalUrl: terminalUrl,
-        navigateToTerminal: navigateToTerminal
+        fileBrowserUrl: fileBrowserUrl,
+        fileBrowserHref: fileBrowserHref,
+        navigateToModule: navigateToModule,
+        navigateToTerminal: navigateToTerminal,
+        navigateToFileBrowser: navigateToFileBrowser
     };
 
     global.FavApp = pure;
@@ -262,6 +293,8 @@
                 '<span class="fav-badge">#' + escapeHtml(item.id) + '</span>' +
                 '<div class="fav-actions">' +
                 (item.kind === 'dir' ? '<button class="fav-btn small" type="button" data-action="terminal" title="在 Web 终端中打开此文件夹">&gt;_ 终端</button>' : '') +
+                (item.exists ? '<a class="fav-btn small" href="' + escapeHtml(fileBrowserHref(item.path)) +
+                    '" data-action="browser" title="在文件浏览器中查看此文件或目录">📂 浏览器</a>' : '') +
                 (item.exists ? '<button class="fav-btn small" type="button" data-action="open" title="用系统默认程序打开">打开</button>' : '') +
                 '<button class="fav-btn small" type="button" data-action="copy" title="复制绝对路径">复制</button>' +
                 '<button class="fav-btn danger small" type="button" data-action="remove">删除</button>' +
@@ -344,6 +377,9 @@
             loadItems();
         });
         els.btnRefresh.addEventListener('click', function () { loadItems(); });
+        els.btnBrowser.addEventListener('click', function () {
+            navigateToModule(global, 'pages/file-browser.html');
+        });
 
         els.btnTheme.addEventListener('click', function () {
             var current = document.documentElement.getAttribute('data-theme') || 'light';
@@ -368,7 +404,7 @@
         });
 
         els.list.addEventListener('click', function (e) {
-            var btn = e.target.closest ? e.target.closest('button[data-action]') : null;
+            var btn = e.target.closest ? e.target.closest('button[data-action], a[data-action]') : null;
             var row = e.target.closest ? e.target.closest('.fav-row') : null;
             if (!row) { return; }
             var id = parseInt(row.getAttribute('data-id'), 10);
@@ -387,6 +423,10 @@
             var action = btn.getAttribute('data-action');
             if (action === 'terminal') {
                 navigateToTerminal(global, item.path);
+            } else if (action === 'browser') {
+                if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) { return; }
+                e.preventDefault();
+                navigateToFileBrowser(global, item.path);
             } else if (action === 'open') {
                 runAction({ action: 'open', id: id }, '已打开 ' + item.name);
             } else if (action === 'copy') {
@@ -418,7 +458,7 @@
         }
         els = {
             favStats: byId('favStats'), error: byId('favError'), toast: byId('favToast'),
-            btnTheme: byId('btnTheme'), btnRefresh: byId('btnRefresh'),
+            btnTheme: byId('btnTheme'), btnRefresh: byId('btnRefresh'), btnBrowser: byId('btnBrowser'),
             addForm: byId('addForm'), inpPaths: byId('inpPaths'), btnAdd: byId('btnAdd'),
             inpSearch: byId('inpSearch'), selMode: byId('selMode'), selFilter: byId('selFilter'),
             listMeta: byId('listMeta'), btnClear: byId('btnClear'), list: byId('favList'),

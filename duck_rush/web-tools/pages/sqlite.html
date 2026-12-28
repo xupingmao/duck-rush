@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQLite 工作台 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/dir-panel.css">
+    <link rel="stylesheet" href="../css/sqlite.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="sq-app" id="sqApp">
+    <div data-topbar
+         data-topbar-brand="🗄️ SQLite 工作台"
+         data-topbar-subtitle="浏览与编辑本机 SQLite 数据库 · 仅允许本机访问"></div>
+
+    <div class="sq-columns">
+        <aside class="sq-panel sq-sidebar">
+            <div id="sqDirPanel"></div>
+        </aside>
+
+        <main class="sq-panel sq-main">
+            <div class="sq-main-body">
+                <section class="sq-card" aria-label="打开数据库">
+                    <div class="sq-card-head">
+                        <h2>数据库</h2>
+                        <span class="sq-meta" id="sqDbMeta">尚未打开</span>
+                    </div>
+                    <div class="sq-toolbar">
+                        <label class="sq-field grow">
+                            <span>数据库文件路径（.db / .sqlite / .sqlite3 / .db3 / .s3db）</span>
+                            <input class="sq-input" id="inpPath" type="text" placeholder="输入绝对路径，或从左侧目录选择">
+                        </label>
+                        <button class="sq-btn primary" id="btnOpen" type="button">打开</button>
+                        <button class="sq-btn" id="btnNewDb" type="button">新建数据库</button>
+                        <button class="sq-btn" id="btnRefresh" type="button" title="重新读取表结构">刷新结构</button>
+                    </div>
+                </section>
+
+                <div class="sq-tabs" id="sqTabs">
+                    <div class="sq-tab-header">
+                        <div class="tab-item active" data-tab="data">表数据</div>
+                        <div class="tab-item" data-tab="schema">表结构</div>
+                        <div class="tab-item" data-tab="sql">SQL 执行</div>
+                    </div>
+
+                    <!-- 表数据 -->
+                    <div class="tab-content" data-content="data">
+                        <section class="sq-card">
+                            <div class="sq-card-head">
+                                <h2>对象列表</h2>
+                                <span class="sq-meta" id="sqObjectMeta"></span>
+                            </div>
+                            <div class="sq-objects" id="sqObjectList">
+                                <div class="sq-empty">打开数据库后显示表与视图</div>
+                            </div>
+                        </section>
+
+                        <section class="sq-card">
+                            <div class="sq-card-head">
+                                <h2>数据浏览 <span class="sq-meta" id="sqTableMeta"></span></h2>
+                                <div class="sq-inline">
+                                    <select class="sq-select" id="selSearchCol" title="筛选列"></select>
+                                    <input class="sq-input" id="inpKeyword" type="search" placeholder="包含关键字…" style="width: 170px;">
+                                    <button class="sq-btn small primary" id="btnSearch" type="button">筛选</button>
+                                    <button class="sq-btn small" id="btnClearSearch" type="button">清除</button>
+                                    <button class="sq-btn small" id="btnInsertRow" type="button">＋ 新增行</button>
+                                    <button class="sq-btn small" id="btnExportCsv" type="button">导出 CSV</button>
+                                </div>
+                            </div>
+                            <div class="sq-table-wrap" id="sqDataWrap">
+                                <div class="sq-empty" id="sqDataEmpty">选择一张表查看数据</div>
+                                <table class="sq-table" id="sqDataTable" hidden></table>
+                            </div>
+                            <div class="sq-pager">
+                                <div class="sq-inline">
+                                    <button class="sq-btn small" id="btnPrevPage" type="button">上一页</button>
+                                    <button class="sq-btn small" id="btnNextPage" type="button">下一页</button>
+                                    <select class="sq-select" id="selPageSize" title="每页行数">
+                                        <option value="20">20 行/页</option>
+                                        <option value="50" selected>50 行/页</option>
+                                        <option value="100">100 行/页</option>
+                                        <option value="200">200 行/页</option>
+                                    </select>
+                                </div>
+                                <span class="sq-meta" id="sqPageInfo"></span>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- 表结构 -->
+                    <div class="tab-content" data-content="schema">
+                        <section class="sq-card">
+                            <div class="sq-card-head">
+                                <h2>对象结构</h2>
+                                <div class="sq-inline">
+                                    <select class="sq-select" id="selSchemaObject" title="选择表或视图"></select>
+                                    <button class="sq-btn small" id="btnCopySql" type="button">复制建表语句</button>
+                                </div>
+                            </div>
+                            <div class="sq-schema-grid">
+                                <div>
+                                    <h3 class="sq-subhead">字段信息</h3>
+                                    <div class="sq-table-wrap sq-schema-wrap">
+                                        <table class="sq-table" id="sqColumnsTable"></table>
+                                    </div>
+                                </div>
+                                <div>
+                                    <h3 class="sq-subhead">建表 / 视图 SQL</h3>
+                                    <pre class="sq-code" id="sqSchemaSql">选择对象查看 SQL</pre>
+                                    <h3 class="sq-subhead">相关索引</h3>
+                                    <div class="sq-index-list" id="sqIndexList"></div>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- SQL 执行 -->
+                    <div class="tab-content" data-content="sql">
+                        <section class="sq-card">
+                            <div class="sq-card-head">
+                                <h2>SQL 执行器</h2>
+                                <span class="sq-meta">单条语句 · Ctrl+Enter 执行 · 写操作需确认</span>
+                            </div>
+                            <div class="sq-sql-actions">
+                                <button class="sq-btn small" id="btnSqlTables" type="button">表清单</button>
+                                <button class="sq-btn small" id="btnSqlSchema" type="button">表结构</button>
+                                <button class="sq-btn small" id="btnSqlSelect" type="button">查询当前表</button>
+                                <button class="sq-btn small" id="btnCreateTable" type="button">＋ 新建表</button>
+                                <span class="sq-grow"></span>
+                                <button class="sq-btn small" id="btnSqlClear" type="button">清空</button>
+                                <button class="sq-btn primary" id="btnSqlRun" type="button">执行 SQL</button>
+                            </div>
+                            <textarea class="sq-sql-input" id="inpSql" spellcheck="false"
+                                      placeholder="输入单条 SQL 语句，例如：SELECT * FROM users LIMIT 50;"></textarea>
+                            <div class="sq-sql-meta" id="sqSqlMeta">就绪</div>
+                            <div class="sq-table-wrap sq-sql-wrap" id="sqSqlWrap">
+                                <div class="sq-empty">执行 SELECT / PRAGMA 等语句后，结果将显示在这里</div>
+                                <table class="sq-table" id="sqSqlTable" hidden></table>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+            </div>
+            <div class="sq-statusbar">
+                <span id="sqStatusLeft">就绪</span>
+                <span id="sqStatusRight">仅本机访问 · 单数据库 ≤ 200 MB · 结果 ≤ 500 行</span>
+            </div>
+        </main>
+    </div>
+</div>
+
+<div class="sq-toast" id="sqToast" hidden role="status"></div>
+
+<!-- 通用表单弹窗：新增/编辑行、新建数据库、新建表 -->
+<div class="sq-modal" id="sqModal" hidden role="dialog" aria-modal="true" aria-labelledby="sqModalTitle">
+    <div class="sq-modal-box">
+        <div class="sq-modal-head">
+            <h3 id="sqModalTitle">编辑</h3>
+            <button class="sq-btn small" id="btnModalClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div class="sq-modal-body" id="sqModalBody"></div>
+        <div class="sq-modal-foot">
+            <button class="sq-btn small" id="btnModalCancel" type="button">取消</button>
+            <button class="sq-btn small primary" id="btnModalOk" type="button">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 确认弹窗：删除行、执行写 SQL -->
+<div class="sq-modal" id="sqConfirm" hidden role="dialog" aria-modal="true" aria-labelledby="sqConfirmTitle">
+    <div class="sq-modal-box sq-confirm-box">
+        <div class="sq-modal-head">
+            <h3 id="sqConfirmTitle">确认操作</h3>
+            <button class="sq-btn small" id="btnConfirmClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div class="sq-modal-body" id="sqConfirmBody"></div>
+        <div class="sq-modal-foot">
+            <button class="sq-btn small" id="btnConfirmCancel" type="button">取消</button>
+            <button class="sq-btn small danger" id="btnConfirmOk" type="button">确认</button>
+        </div>
+    </div>
+</div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/components/dir-panel.js"></script>
+<script src="../js/components/tabs.js"></script>
+<script src="../js/sqlite.js"></script>
+</body>
+</html>

@@ -23,7 +23,7 @@ import os
 import sys
 import logging
 import argparse
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from urllib.parse import urlparse, parse_qs
 
 from duck_utils.server import webserver_util as _ws
@@ -60,15 +60,61 @@ if not os.path.isdir(WEB_TOOLS_ROOT):
     WEB_TOOLS_ROOT = os.getcwd()
 
 ASSET_PATH: str = "/api/md/asset"
+RAW_FILE_PATH: str = "/api/files/raw"
 
 
 class WebToolsRequestHandler(DuckRequestHandler):
-    """在通用服务器之上增加 Markdown 附件二进制直出。"""
+    """在通用服务器之上增加 Markdown 附件与通用文件二进制直出。"""
+
+    def _serve_raw_file(self, query: Dict[str, str]) -> bool:
+        """通用文件直出：本机访问 + 50MB 上限 + 分块流式输出。"""
+        host = self.client_address[0] if self.client_address else ""
+        from duck_utils.server.file_browser_util import (
+            MAX_RAW_BYTES, READ_CHUNK_BYTES, file_mime_type, resolve_browser_path,
+        )
+        from duck_utils.server.markdown_util import is_allowed_client
+
+        if not is_allowed_client(host):
+            self.send_error(403, "Forbidden")
+            return True
+        try:
+            file_path = resolve_browser_path(query.get("path", ""))
+            if not os.path.isfile(file_path):
+                self.send_error(404, "File not found")
+                return True
+            size = os.path.getsize(file_path)
+            if size > MAX_RAW_BYTES:
+                self.send_error(413, "File Too Large")
+                return True
+            from urllib.parse import quote
+            name = quote(os.path.basename(file_path), safe="")
+            self.send_response(200)
+            self.send_header("Content-Type", file_mime_type(file_path))
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", "inline; filename*=UTF-8''" + name)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            if self.command != "HEAD":
+                with open(file_path, "rb") as fp:
+                    while True:
+                        chunk = fp.read(READ_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+        except (OSError, ValueError):
+            self.send_error(404, "File not found")
+        return True
 
     def _serve_asset(self) -> bool:
-        """命中附件接口时直接输出原始字节，其余路径返回 False。"""
+        """命中附件/通用文件直出接口时直接输出原始字节，其余路径返回 False。"""
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        query = {
+            key: values[0] for key, values in parse_qs(parsed.query).items() if values
+        }
+        if path == RAW_FILE_PATH:
+            return self._serve_raw_file(query)
         if path != ASSET_PATH:
             return False
         host = self.client_address[0] if self.client_address else ""
@@ -78,9 +124,6 @@ class WebToolsRequestHandler(DuckRequestHandler):
             self.send_error(403, "Forbidden")
             return True
         try:
-            query = {
-                key: values[0] for key, values in parse_qs(parsed.query).items() if values
-            }
             file_path = normalize_path(query.get("path", ""))
             if not os.path.isfile(file_path):
                 self.send_error(404, "File not found")

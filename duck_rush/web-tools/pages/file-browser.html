@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件浏览器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/dir-panel.css">
+    <link rel="stylesheet" href="../css/file-browser.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="fb-app" id="fbApp">
+    <div id="fbTopbar"></div>
+
+    <div class="fb-columns">
+        <!-- 左：复用 DirPanel 目录栏（与 markdown.html 一致） -->
+        <aside class="fb-panel fb-sidebar">
+            <div id="fbDirPanel"></div>
+        </aside>
+
+        <!-- 中：文件预览 / 编辑 -->
+        <main class="fb-panel fb-main">
+            <div class="fb-panel-header">
+                <span id="fbViewTitle">预览</span>
+                <span class="fb-view-meta" id="fbViewMeta"></span>
+                <span class="fb-view-actions" id="fbViewActions"></span>
+            </div>
+            <div class="fb-content" id="fbContent"></div>
+            <div class="fb-statusbar"><span class="fb-status" id="fbStatus">就绪</span></div>
+        </main>
+
+        <!-- 右：文件与目录信息 -->
+        <aside class="fb-panel fb-info-panel">
+            <div class="fb-panel-header"><span>信息</span></div>
+            <div class="fb-info" id="fbInfo"></div>
+        </aside>
+    </div>
+
+    <!-- 页面内输入弹窗（嵌入式预览下替代 window.prompt） -->
+    <div class="fb-modal" id="fbNameModal" hidden>
+        <div class="fb-modal-box" role="dialog" aria-modal="true" aria-labelledby="fbModalTitle">
+            <div class="fb-modal-title" id="fbModalTitle">名称</div>
+            <input type="text" class="fb-modal-input" id="fbNameInput" autocomplete="off" spellcheck="false">
+            <div class="fb-modal-actions">
+                <button class="tb-btn" id="fbNameCancel" type="button">取消</button>
+                <button class="tb-btn primary" id="fbNameOk" type="button">确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="../lib/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
+<script src="../lib/markdown-it-task-lists/2.1.1/markdown-it-task-lists.min.js"></script>
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/components/dir-panel.js"></script>
+<script src="../js/markdown.js"></script>
+<script src="../js/file-browser.js"></script>
+</body>
+</html>

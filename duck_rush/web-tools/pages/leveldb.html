@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LevelDB 浏览器 | Duck Rush</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../css/topbar.css">
+    <link rel="stylesheet" href="../css/dir-panel.css">
+    <link rel="stylesheet" href="../css/file-picker.css">
+    <link rel="stylesheet" href="../css/leveldb.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("shell_theme") || "light";
+                document.documentElement.setAttribute("data-theme", t);
+            } catch (e) {}
+        })();
+    </script>
+</head>
+<body>
+<div class="ldb-app">
+    <div id="ldbTopbar"></div>
+
+    <div class="ldb-error" id="ldbError" hidden role="alert"></div>
+
+    <section class="ldb-db-bar" aria-label="数据库路径">
+        <div class="ldb-db-row">
+            <label class="ldb-label" for="inpPath">数据库目录</label>
+            <input class="ldb-input" id="inpPath" type="text" autocomplete="off"
+                   placeholder="输入本机 LevelDB 目录，如 C:/workspace/data/leveldb">
+            <button class="ldb-btn" id="btnBrowse" type="button" title="浏览本机目录">📂 浏览</button>
+            <button class="ldb-btn primary" id="btnOpenPath" type="button">打开</button>
+        </div>
+        <div class="ldb-recent-row" id="recentRow" hidden>
+            <span class="ldb-label">最近打开</span>
+            <div class="ldb-recent-list" id="recentList"></div>
+            <button class="ldb-btn ghost small" id="btnClearRecent" type="button" title="清空最近列表">清空</button>
+        </div>
+    </section>
+
+    <section class="ldb-filter-bar" aria-label="筛选条件">
+        <div class="ldb-filter-row">
+            <span class="ldb-label">编码</span>
+            <div class="ldb-tabs" id="encTabs" role="tablist" aria-label="键值编码">
+                <button class="ldb-tab active" data-encoding="utf-8" role="tab" aria-selected="true" type="button">UTF-8</button>
+                <button class="ldb-tab" data-encoding="hex" role="tab" aria-selected="false" type="button">HEX</button>
+                <button class="ldb-tab" data-encoding="latin-1" role="tab" aria-selected="false" type="button">Latin-1</button>
+            </div>
+            <span class="ldb-sep"></span>
+            <input class="ldb-input ldb-filter-input" id="inpPrefix" type="text" autocomplete="off"
+                   placeholder="Key 前缀（有序快速定位）" title="按 key 前缀快速定位">
+            <input class="ldb-input ldb-filter-input" id="inpKeyRegex" type="text" autocomplete="off"
+                   placeholder="Key 正则" title="对 key 文本做正则过滤">
+            <input class="ldb-input ldb-filter-input" id="inpValueRegex" type="text" autocomplete="off"
+                   placeholder="Value 正则" title="对 value 文本做正则过滤">
+            <button class="ldb-btn primary" id="btnSearch" type="button">🔍 查询</button>
+            <button class="ldb-btn" id="btnReset" type="button">重置</button>
+            <button class="ldb-btn primary" id="btnAdd" type="button" disabled>＋ 新增 KV</button>
+        </div>
+    </section>
+
+    <main class="ldb-main">
+        <div class="ldb-table-head" aria-hidden="true">
+            <span>Key</span>
+            <span>Value 预览</span>
+            <span class="ldb-col-size">大小</span>
+            <span class="ldb-col-ops">操作</span>
+        </div>
+        <div class="ldb-list" id="kvList" aria-label="键值对列表">
+            <div class="ldb-empty" id="emptyState">输入或选择一个 LevelDB 目录开始浏览</div>
+        </div>
+        <div class="ldb-pager">
+            <span class="ldb-meta" id="listMeta">0 条</span>
+            <div class="ldb-pager-actions">
+                <button class="ldb-btn small" id="btnPrev" type="button" disabled>← 上一页</button>
+                <span class="ldb-meta" id="pageInfo"></span>
+                <button class="ldb-btn small" id="btnNext" type="button" disabled>下一页 →</button>
+            </div>
+        </div>
+    </main>
+</div>
+
+<!-- 新增/编辑 KV 弹窗 -->
+<div class="ldb-overlay" id="entryModal" hidden>
+    <div class="ldb-dialog" role="dialog" aria-modal="true" aria-labelledby="entryModalTitle">
+        <div class="ldb-dialog-head">
+            <h2 id="entryModalTitle">新增键值对</h2>
+            <button class="ldb-btn ghost small" id="btnEntryClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <form id="entryForm" autocomplete="off">
+            <div class="ldb-field">
+                <label for="inpKey">Key</label>
+                <input class="ldb-input" id="inpKey" type="text" autocomplete="off" placeholder="输入 key">
+                <span class="ldb-field-hint" id="keyHint">按当前编码写入，上限 4096 字节；编辑时 key 不可修改。</span>
+            </div>
+            <div class="ldb-field">
+                <div class="ldb-field-head">
+                    <label for="inpValue">Value</label>
+                    <div class="ldb-tabs ldb-tabs-mini" id="viewTabs" role="tablist" aria-label="值展示方式">
+                        <button class="ldb-tab active" data-view="text" role="tab" aria-selected="true" type="button">文本</button>
+                        <button class="ldb-tab" data-view="hex" role="tab" aria-selected="false" type="button">HEX</button>
+                    </div>
+                </div>
+                <textarea class="ldb-textarea" id="inpValue" rows="9" spellcheck="false"
+                          placeholder="输入 value（上限 1 MB）"></textarea>
+                <span class="ldb-field-hint" id="valueHint">0 字节</span>
+            </div>
+            <div class="ldb-dialog-actions">
+                <button class="ldb-btn primary" type="submit" id="btnEntrySave">保存</button>
+                <button class="ldb-btn" type="button" id="btnEntryCancel">取消</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 删除确认弹窗 -->
+<div class="ldb-overlay" id="confirmModal" hidden>
+    <div class="ldb-dialog ldb-dialog-small" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <div class="ldb-dialog-head">
+            <h2 id="confirmTitle">确认删除</h2>
+            <button class="ldb-btn ghost small" id="btnConfirmClose" type="button" aria-label="关闭">✕</button>
+        </div>
+        <p class="ldb-confirm-text" id="confirmMessage"></p>
+        <div class="ldb-dialog-actions">
+            <button class="ldb-btn danger" id="btnConfirmOk" type="button">删除</button>
+            <button class="ldb-btn" id="btnConfirmCancel" type="button">取消</button>
+        </div>
+    </div>
+</div>
+
+<div class="ldb-toast" id="ldbToast" hidden role="status"></div>
+
+<script src="../js/cgi-api.js"></script>
+<script src="../js/components/topbar.js"></script>
+<script src="../js/components/dir-panel.js"></script>
+<script src="../js/components/file-picker.js"></script>
+<script src="../js/leveldb.js"></script>
+</body>
+</html>

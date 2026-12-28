@@ -233,6 +233,13 @@ const menuConfig = [
         description: "三栏 Markdown 编辑器：左侧文件目录，中间编辑/预览，右侧大纲；附件上传到 md 同级 assets 目录。需要以 --http 模式启动工具中心。"
     },
     {
+        id: "file-browser",
+        name: "文件浏览器",
+        icon: "📂",
+        url: "pages/file-browser.html",
+        description: "通用本机文件浏览器：复用目录栏组件，支持多格式预览（图片、音视频、PDF、Markdown、JSON、CSV、HTML、代码与二进制）与文本文件编辑保存。需要以 HTTP 模式启动。"
+    },
+    {
         id: "calendar",
         name: "日历",
         icon: "📅",
@@ -310,11 +317,25 @@ const menuConfig = [
         description: "查看与编辑本机 CSV / TSV 文件：单元格编辑、行列增删、编码与分隔符识别、搜索过滤与导出，与 duck-csv CLI 共用后端。需要以 HTTP 模式启动。"
     },
     {
+        id: "sqlite-workbench",
+        name: "SQLite 工作台",
+        icon: "🗃️",
+        url: "pages/sqlite.html",
+        description: "可视化操作本机 SQLite 数据库：目录浏览、表结构与索引查看、分页数据增删改、受控 SQL 执行与 CSV 导出，仅本机访问。需要以 HTTP 模式启动。"
+    },
+    {
         id: "userdata",
         name: "用户数据管理",
         icon: "🗂️",
         url: "pages/userdata.html",
         description: "管理 ~/.duck-rush/data 下各命令的用户数据：概览统计、目录浏览、内容预览与编辑、搜索、ZIP 备份恢复与受控删除，与 duck-userdata CLI 共用后端。需要以 HTTP 模式启动。"
+    },
+    {
+        id: "leveldb",
+        name: "LevelDB 浏览器",
+        icon: "🗄️",
+        url: "pages/leveldb.html",
+        description: "浏览与编辑本机 LevelDB 数据库：目录选择、前缀与正则筛选、分页、键值增删改、HEX 与多编码查看，基于 duck_leveldb。需要以 HTTP 模式启动。"
     },
     {
         id: "dict",
@@ -342,7 +363,7 @@ const menuConfig = [
         name: "文件收藏夹",
         icon: "⭐",
         url: "pages/fav.html",
-        description: "查看与管理 duck-fav 收藏的文件和目录：批量添加、路径搜索与类型筛选、打开/复制路径、在 Web 终端打开收藏文件夹、删除与清空，与 duck-fav CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
+        description: "查看与管理 duck-fav 收藏的文件和目录：批量添加、路径搜索与类型筛选、打开/复制路径、跳转文件浏览器预览或 Web 终端打开收藏文件夹、删除与清空，与 duck-fav CLI 共享 JSONL 数据。需要以 HTTP 模式启动。"
     },
     {
         id: "terminal",
