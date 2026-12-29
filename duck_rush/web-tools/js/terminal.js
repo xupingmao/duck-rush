@@ -235,11 +235,32 @@
 
     function sessionTitle(item) {
         var shell = (item && item.shell) || 'auto';
-        return (shell === 'auto' ? '终端' : shell) + ' · ' + shortCwd(item && item.cwd);
+        var base = (shell === 'auto' ? '终端' : shell) + ' · ' + shortCwd(item && item.cwd);
+        var number = Number(item && item.number);
+        return isFinite(number) && number > 0 ? '#' + number + ' ' + base : base;
     }
 
-    /** 会话列表按最近活跃优先排序（idle_seconds 升序）。 */
+    /**
+     * 会话列表按创建编号升序排列，保证顺序稳定（不随活跃时间跳动，
+     * 否则选中项会一直滑到第一行）；缺少编号时退回最近活跃优先。
+     */
     function sortSessions(sessions) {
+        return (Array.isArray(sessions) ? sessions : []).map(function (item, index) {
+            return { item: item || {}, index: index };
+        }).sort(function (a, b) {
+            var na = Number(a.item.number);
+            var nb = Number(b.item.number);
+            var hasA = isFinite(na) && na > 0;
+            var hasB = isFinite(nb) && nb > 0;
+            if (hasA && hasB && na !== nb) { return na - nb; }
+            if (hasA !== hasB) { return hasA ? -1 : 1; }
+            var idle = (Number(a.item.idle_seconds) || 0) - (Number(b.item.idle_seconds) || 0);
+            return idle !== 0 ? idle : a.index - b.index;
+        }).map(function (wrap) { return wrap.item; });
+    }
+
+    /** 按最近活跃优先排序（idle_seconds 升序）。 */
+    function sortByRecent(sessions) {
         return (Array.isArray(sessions) ? sessions : []).slice().sort(function (a, b) {
             return (Number(a.idle_seconds) || 0) - (Number(b.idle_seconds) || 0);
         });
@@ -254,7 +275,7 @@
     function pickSessionByCwd(sessions, cwd) {
         var target = normalizeCwd(cwd);
         if (!target) { return ''; }
-        var list = sortSessions(sessions);
+        var list = sortByRecent(sessions);
         for (var i = 0; i < list.length; i++) {
             var item = list[i];
             if (item && item.session && !item.exited && normalizeCwd(item.cwd) === target) {
@@ -990,6 +1011,7 @@
                         attachOrCreate();
                     } else {
                         setStatus('已连接');
+                        renderSessionList();
                         fit();
                         poll();
                     }

@@ -178,6 +178,7 @@ class TerminalSession:
         rows: int,
     ) -> None:
         self.id = session_id
+        self.number: int = 0    # 会话编号（按创建顺序递增，用于稳定展示与切换）
         self.transport = transport
         self.backend: str = getattr(transport, "backend", "unknown")
         self.cwd = cwd
@@ -304,6 +305,7 @@ class TerminalSession:
     def summary(self) -> Dict[str, Any]:
         return {
             "session": self.id,
+            "number": self.number,
             "shell": self.shell,
             "backend": self.backend,
             "cwd": self.cwd,
@@ -339,6 +341,7 @@ class TerminalManager:
         self._lock = threading.RLock()
         self._sessions: Dict[str, TerminalSession] = {}
         self.evictions: int = 0
+        self._next_number: int = 1
 
     def _cleanup_expired(self) -> None:
         now = time.monotonic()
@@ -377,6 +380,8 @@ class TerminalManager:
     ) -> TerminalSession:
         with self._lock:
             self._cleanup_expired()
+            if not self._sessions:
+                self._next_number = 1
             target = resolve_cwd(cwd, self.default_cwd)
             session_id = secrets.token_urlsafe(18)
             try:
@@ -394,6 +399,8 @@ class TerminalManager:
                 self.evictions += 1
                 evicted = victim
             session = TerminalSession(session_id, transport, target, shell or "auto", cols, rows)
+            session.number = self._next_number
+            self._next_number += 1
             session.evicted = evicted
             self._sessions[session_id] = session
             return session

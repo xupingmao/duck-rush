@@ -256,11 +256,16 @@ class TerminalUtilTest(unittest.TestCase):
                 ids.append(manager.create(80, 24, shell="cmd").id)
                 time.sleep(0.01)
             self.assertEqual(manager.stats()["count"], terminal_util.MAX_SESSIONS)
+            self.assertEqual(
+                [manager._sessions[sid].number for sid in ids],
+                list(range(1, terminal_util.MAX_SESSIONS + 1)),
+            )
 
             # 最旧会话长时间无活动 → 创建新会话时优先淘汰它
             manager._sessions[ids[0]].last_active -= 120
             fresh = manager.create(80, 24, shell="cmd")
             self.assertEqual(fresh.evicted, ids[0])
+            self.assertEqual(fresh.summary()["number"], terminal_util.MAX_SESSIONS + 1)
             self.assertTrue(transports[0].closed)
             self.assertNotIn(ids[0], manager._sessions)
             self.assertEqual(manager.stats()["count"], terminal_util.MAX_SESSIONS)

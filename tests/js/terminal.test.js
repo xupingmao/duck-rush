@@ -97,12 +97,21 @@ test('session list pure helpers format, sort, pick fallback and read sidebar sta
     assert.strictEqual(TerminalApp.formatIdle(180), '3 分钟前活跃');
     assert.strictEqual(TerminalApp.shortCwd('C:\\work\\duck-rush\\'), 'duck-rush');
     assert.strictEqual(TerminalApp.sessionTitle({ shell: 'cmd', cwd: 'C:\\work\\app' }), 'cmd · app');
+    assert.strictEqual(TerminalApp.sessionTitle({ number: 2, shell: 'cmd', cwd: 'C:\\work\\app' }), '#2 cmd · app');
+    assert.strictEqual(TerminalApp.sessionTitle({ number: 3, shell: 'auto', cwd: '' }), '#3 终端 · 默认目录');
     const sessions = [
-        { session: 'a', idle_seconds: 120, exited: false },
-        { session: 'b', idle_seconds: 3, exited: false },
-        { session: 'c', idle_seconds: 10, exited: true }
+        { session: 'a', number: 1, idle_seconds: 120, exited: false },
+        { session: 'b', number: 2, idle_seconds: 3, exited: false },
+        { session: 'c', number: 3, idle_seconds: 10, exited: true }
     ];
-    assert.deepStrictEqual(TerminalApp.sortSessions(sessions).map(s => s.session), ['b', 'c', 'a']);
+    // 有编号时按编号稳定排序，不受 idle_seconds 影响
+    assert.deepStrictEqual(TerminalApp.sortSessions(sessions).map(s => s.session), ['a', 'b', 'c']);
+    assert.deepStrictEqual(TerminalApp.sortSessions([sessions[1], sessions[0]]).map(s => s.session),
+        ['a', 'b']);
+    // 无编号（旧数据）退回按最近活跃排序
+    assert.deepStrictEqual(TerminalApp.sortSessions(
+        sessions.map(s => ({ session: s.session, idle_seconds: s.idle_seconds, exited: s.exited }))
+    ).map(s => s.session), ['b', 'c', 'a']);
     // 优先选择未退出且最近活跃的会话，跳过已退出的 c
     assert.strictEqual(TerminalApp.pickFallbackSession(sessions, 'b'), 'a');
     assert.strictEqual(TerminalApp.pickFallbackSession(sessions, 'a'), 'b');
@@ -119,8 +128,9 @@ test('session list pure helpers format, sort, pick fallback and read sidebar sta
 function makeStubEnv(initialSessions, search) {
     const backend = new Map();
     let nextId = 1;
-    (initialSessions || []).forEach(s => backend.set(s.session, Object.assign({
-        seq: 0, exited: false, exit_code: null, backend: 'conpty',
+    let nextNumber = (initialSessions || []).length + 1;
+    (initialSessions || []).forEach((s, idx) => backend.set(s.session, Object.assign({
+        number: idx + 1, seq: 0, exited: false, exit_code: null, backend: 'conpty',
         shell: 'cmd', cwd: 'C:\\work', cols: 100, rows: 28, idle_seconds: 0
     }, s)));
     const calls = [];
@@ -142,7 +152,7 @@ function makeStubEnv(initialSessions, search) {
                 }
                 const id = 's-' + (nextId++);
                 backend.set(id, {
-                    session: id, backend: 'conpty', shell: body.shell || 'cmd',
+                    session: id, number: nextNumber++, backend: 'conpty', shell: body.shell || 'cmd',
                     cwd: body.cwd || 'C:\\work', cols: body.cols || 100,
                     rows: body.rows || 28, seq: 0, exited: false, idle_seconds: 0
                 });
@@ -344,6 +354,36 @@ testAsync('session list reconnects preferred session, switches, closes items and
     await flush();
     assert.strictEqual(env.backend.size, 1); // 关闭最后一个后自动创建新会话
     assert.ok(env.controller.getState().session.startsWith('s-'));
+});
+
+testAsync('session list keeps number order and highlight follows switched session', async () => {
+    const env = makeStubEnv([
+        { session: 's-A', number: 1, idle_seconds: 5, cwd: 'C:\\work\\alpha' },
+        { session: 's-B', number: 2, idle_seconds: 60, cwd: 'C:\\work\\beta' }
+    ], '?session=s-A');
+    env.controller.start();
+    await flush();
+    const items = () => env.elements.termSessionList.children;
+    assert.strictEqual(env.controller.getState().session, 's-A');
+    // 重连已有会话后应立即高亮当前会话
+    assert.ok(items()[0].className.includes('is-active'));
+    assert.ok(!items()[1].className.includes('is-active'));
+    const names = items().map(li => li.children[0].children[1].children[0].textContent);
+    assert.deepStrictEqual(names, ['#1 cmd · alpha', '#2 cmd · beta']);
+
+    // 点击第二项切换终端：选中效果应移动到第二项
+    items()[1].children[0].onclick();
+    await flush();
+    assert.strictEqual(env.controller.getState().session, 's-B');
+    assert.ok(!items()[0].className.includes('is-active'));
+    assert.ok(items()[1].className.includes('is-active'));
+
+    // 当前会话变为最活跃（idle_seconds 最小）后刷新：列表顺序稳定，选中仍在第二项
+    env.backend.get('s-B').idle_seconds = 0;
+    await env.controller.refreshSessions();
+    assert.deepStrictEqual(env.controller.getState().sessions, ['s-A', 's-B']);
+    assert.ok(!items()[0].className.includes('is-active'));
+    assert.ok(items()[1].className.includes('is-active'));
 });
 
 testAsync('sidebar supports collapse, hide and reopen via toolbar', async () => {
