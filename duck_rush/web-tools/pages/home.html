@@ -74,6 +74,15 @@
             margin: 0;
         }
 
+        /* 内联 SVG 图标与 emoji 图标保持一致的尺寸与基线对齐 */
+        .tool-title svg {
+            width: 18px;
+            height: 18px;
+            display: inline-block;
+            vertical-align: -3px;
+            flex-shrink: 0;
+        }
+
         .tool-description {
             font-size: 0.8rem;
             color: #666;

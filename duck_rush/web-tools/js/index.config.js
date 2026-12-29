@@ -368,7 +368,7 @@ const menuConfig = [
     {
         id: "terminal",
         name: "Web 终端",
-        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M12 15h5"/></svg>',
+        icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M12 15h5"/></svg>',
         url: "pages/terminal.html",
         description: "基于 xterm.js 的交互式本机终端：支持 cmd / PowerShell / bash、明暗主题、字号与窗口自适应、多会话恢复，仅本机访问。需要以 HTTP 模式启动。"
     },

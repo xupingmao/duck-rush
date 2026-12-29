@@ -500,6 +500,8 @@ class TestClipLimits(ClipTestBase):
         kernel32.GlobalAlloc.return_value = 4242
         backend._user32 = user32
         backend._kernel32 = kernel32
+        # 保留缓冲区引用，避免 mock 只持有整数地址时对象被提前回收
+        setattr(backend, "_buffer", buffer)
         return backend
 
     @unittest.skipUnless(sys.platform == "win32", "仅 Windows 剪贴板后端")
